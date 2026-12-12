@@ -98,6 +98,15 @@ def test_mount_fstype_reads_proc_mounts():
     assert mount_fstype("/nope", MOUNTS) is None
 
 
+def test_mount_fstype_shadowing_last_entry_wins():
+    """When a mount point appears twice, the later entry wins.
+
+    This guards against future "optimizations" that early-return on first
+    match, which would silently reverse the semantics.
+    """
+    assert mount_fstype("/mnt/stacked", MOUNTS) == "ext4"
+
+
 def test_network_filesystems_are_not_in_the_allowed_set():
     # statvfs on a hung NFS mount blocks indefinitely and would freeze the
     # UI thread, so these must never be pollable.
