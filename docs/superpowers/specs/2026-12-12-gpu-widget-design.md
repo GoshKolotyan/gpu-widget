@@ -26,6 +26,12 @@ Verified on the development machine before this design was written:
 | cairo | pycairo 1.20.1 |
 | NVML | `pynvml` importable, `nvmlSystemGetDriverVersion` returns 560.35.05 |
 
+`nvmlDeviceGetMemoryInfo(version=2)` raises `NVMLError_FunctionNotFound`
+on this driver, so only the v1 memory struct is available. v1 defines
+`total = used + free` with no separate reserved figure, which is why the
+memory block in §6 reports VRAM as used / free / total and does **not**
+claim a reserved column.
+
 **Zero new dependencies.** Every library the widget needs is already
 installed system-wide. No venv, no `pip install`, no npm tree.
 
@@ -33,14 +39,17 @@ installed system-wide. No venv, no `pip install`, no npm tree.
 
 1. Live charts for GPU utilization, VRAM, CPU, and system RAM over a
    rolling time window.
-2. Behaves like a desktop widget, not an application window: no
+2. A detailed memory breakdown below the charts giving exact figures for
+   VRAM, system RAM, and swap, so "how much is actually free?" is
+   answerable by reading rather than by estimating a bar height.
+3. Behaves like a desktop widget, not an application window: no
    titlebar, no taskbar entry, no Alt-Tab entry, draggable from
    anywhere, sticky across workspaces, floats above other windows.
-3. Remembers its position between sessions and starts with the user's
+4. Remembers its position between sessions and starts with the user's
    login session.
-4. Negligible cost. A resource monitor that distorts what it measures is
+5. Negligible cost. A resource monitor that distorts what it measures is
    a defect.
-5. Never crashes mid-run. A failure in one data source degrades that
+6. Never crashes mid-run. A failure in one data source degrades that
    one chart and nothing else.
 
 ## 4. Non-goals (explicitly out of scope)
@@ -73,7 +82,7 @@ A single undecorated `Gtk.Window` that paints its entire surface itself.
 | Context menu | `button-press-event` (button 3) -> `Gtk.Menu`: Pause/Resume, Quit |
 | Position persistence | `configure-event`, debounced 500 ms, writes `window.x/y` to config |
 
-Default geometry **420 x 320 px**. On first run, with no saved position,
+Default geometry **420 x 400 px**. On first run, with no saved position,
 the widget places itself 24 px from the top-right corner of the primary
 monitor's work area.
 
@@ -98,11 +107,28 @@ chart. This is what allows four legible charts inside 320 px of height.
 |  CPU                                14%  |              64
 |  RAM                        11.4/31.1 GB |              64
 |   -120s            -60s              now |  axis        16
+|                                          |  gap          8
+| MEMORY ---------------------------------- |  label       14
+|  VRAM    used 0.7   free 11.3   12.0 GB  |              15
+|  RAM     used 7.9   avail 23.2  31.1 GB  |              15
+|          cached 12.8   buffers 1.2       |              15
+|  SWAP    used 0.0               2.0 GB   |              15
 +------------------------------------------+
 ```
 
 Vertical budget, exact: `10` top padding + `28` header + `4 x 64` panels
-+ `16` shared axis + `10` bottom padding = **320 px**.
++ `16` shared axis + `8` gap + `14` section label + `4 x 15` detail lines
++ `8` bottom padding = **400 px**.
+
+The memory block sits below the shared time axis because the axis belongs
+to the charts, while the block is current-value text with no time
+dimension. Detail lines use the secondary text color so the charts stay
+dominant. Figures are right-aligned in fixed columns so the digits do not
+jitter as values change width.
+
+The block is a fixed four lines. When `SwapTotal` is 0 the swap line
+reads `SWAP    none` rather than collapsing, so the widget never changes
+height while running.
 
 Each 64 px panel is a 16 px title row (metric name left, current value
 right-aligned) plus a 44 px plot area plus a 4 px gap. Each plot carries
@@ -180,17 +206,37 @@ A collector may hold state between reads; the CPU collector must, since
 utilization is a delta between two `/proc/stat` snapshots. `read()` is
 allowed to raise; `app.py` is responsible for catching.
 
-Every metric is a `Sample`, and there are two independent consumers: the
-`charts` config list selects which keys get a chart panel, and the header
-selects which keys render as text. Temperature, power, and clock are
+Every metric is a `Sample`, and there are three independent consumers of
+the one stream: the `charts` config list selects which keys get a chart
+panel, the header selects which keys render as text in the title row, and
+the memory block selects which keys render as detail lines. Temperature, power, and clock are
 therefore collected exactly like charted metrics but appear only in the
 header.
 
 | Collector | Keys produced | Source |
 |---|---|---|
 | `NvidiaCollector` | `gpu.util`, `gpu.vram`, `gpu.temp`, `gpu.power`, `gpu.clock_sm` | `nvmlDeviceGetUtilizationRates`, `nvmlDeviceGetMemoryInfo`, `nvmlDeviceGetTemperature`, `nvmlDeviceGetPowerUsage`, `nvmlDeviceGetClockInfo` |
+| `NvidiaCollector` | `gpu.vram_free` | same `nvmlDeviceGetMemoryInfo` call, `.free` |
 | `CpuCollector` | `cpu.util` | `/proc/stat` first line; busy delta / total delta vs. previous read |
-| `MemoryCollector` | `mem.used` | `/proc/meminfo`; used = `MemTotal - MemAvailable` |
+| `MemoryCollector` | `mem.used`, `mem.available`, `mem.cached`, `mem.buffers`, `swap.used` | `/proc/meminfo`, one read per tick |
+
+The memory derivations are fixed by this spec so the implementation does
+not have to choose between competing conventions:
+
+| Key | Formula | Example on the dev machine |
+|---|---|---|
+| `mem.used` | `MemTotal - MemAvailable` | 7.91 GiB |
+| `mem.available` | `MemAvailable` | 23.18 GiB |
+| `mem.cached` | `Cached + SReclaimable - Shmem` | 12.82 GiB |
+| `mem.buffers` | `Buffers` | 1.17 GiB |
+| `swap.used` | `SwapTotal - SwapFree` | 0.00 GiB |
+
+`mem.cached` follows the `htop` convention; using bare `Cached` would
+undercount reclaimable slab by 2.4 GiB on this machine. `mem.used` uses
+`MemAvailable` rather than `MemTotal - MemFree - Buffers - Cached`
+because the kernel's own estimate accounts for unreclaimable page cache.
+All five keys carry `maximum = MemTotal` (or `SwapTotal` for swap) so the
+same `Sample` shape works for both charts and text.
 
 Unit conversions belong in the collectors: NVML reports power in
 milliwatts and memory in bytes; `Sample.value` carries watts and GiB.
@@ -272,10 +318,11 @@ problems degrade a single chart. Neither terminates the process.
 {
   "poll_interval_ms": 1000,
   "history_seconds": 120,
-  "window": { "x": null, "y": null, "width": 420, "height": 320 },
+  "window": { "x": null, "y": null, "width": 420, "height": 400 },
   "opacity": 0.88,
   "gpu_index": 0,
-  "charts": ["gpu.util", "gpu.vram", "cpu.util", "mem.used"]
+  "charts": ["gpu.util", "gpu.vram", "cpu.util", "mem.used"],
+  "show_memory_block": true
 }
 ```
 
@@ -283,7 +330,9 @@ problems degrade a single chart. Neither terminates the process.
 top-right placement. `charts` is an ordered list of keys; the window
 builds one panel per entry, so reordering or dropping a chart is a config
 edit. Changing `window.height` is the user's responsibility to keep
-consistent with the number of charts.
+consistent with the number of charts. Setting `show_memory_block` to
+`false` drops the block and its 80 px, for anyone who wants the compact
+420 x 320 form.
 
 ## 10. Multi-GPU
 
@@ -334,10 +383,14 @@ GPU nor a display.
 - **`test_cpu.py`** — two fixture `/proc/stat` snapshots with
   hand-computed jiffy deltas assert an exact utilization percentage;
   a first read with no previous snapshot yields `value=None`.
-- **`test_memory.py`** — fixture `/proc/meminfo` asserts
-  `MemTotal - MemAvailable` in GiB and the formatted `text`.
-- **`test_nvidia.py`** — `pynvml` mocked; asserts key set, milliwatts to
-  watts, bytes to GiB, and that a raising NVML call propagates so
+- **`test_memory.py`** — fixture `/proc/meminfo` asserts each of the five
+  formulas in §7 against hand-computed GiB values, including
+  `cached = Cached + SReclaimable - Shmem`; a fixture with `SwapTotal: 0`
+  asserts `swap.used` is reported with `maximum=0` and renders as `none`
+  rather than dividing by zero.
+- **`test_nvidia.py`** — `pynvml` mocked; asserts key set including
+  `gpu.vram_free`, that `used + free == total` holds in the emitted
+  samples, milliwatts to watts, bytes to GiB, and that a raising NVML call propagates so
   `app.py` can convert it to a gap.
 - **`test_history.py`** — eviction at capacity, interleaved keys,
   `None` gaps preserved in order.
@@ -346,6 +399,10 @@ GPU nor a display.
   the right edge and the unfilled left portion stays empty), a series
   with an interior gap splitting into two polylines, an all-`None`
   series, and `maximum=0` not dividing by zero.
+- **`test_memory_block.py`** — the block's text layout is a pure function
+  from samples to four formatted lines; assert column alignment is
+  stable when a value's digit count changes (0.7 -> 11.3 GiB) and that a
+  missing sample renders `—` instead of raising.
 - **Smoke test** — launch on the real X11 display, confirm the window
   realizes undecorated and above, let it tick three times, exit cleanly.
 - **Cost measurement** — sample the widget's own CPU time over 60 s of
@@ -354,17 +411,20 @@ GPU nor a display.
 
 ## 13. Acceptance criteria
 
-1. `./gpu-widget` opens a 420x320 undecorated translucent window above
+1. `./gpu-widget` opens a 420x400 undecorated translucent window above
    other windows, absent from the taskbar and Alt-Tab, visible on all
    workspaces.
 2. Four charts update once per second with a 120-second rolling window;
    GPU utilization visibly tracks real load.
 3. The header shows GPU name, temperature, power draw, and SM clock.
-4. Dragging anywhere moves it; the position is restored after quit and
+4. The memory block shows VRAM used/free/total, RAM used/available/total,
+   RAM cached and buffers, and swap used/total, all in GiB, refreshed on
+   the same tick as the charts, with columns that do not jitter.
+5. Dragging anywhere moves it; the position is restored after quit and
    relaunch.
-5. Right-click offers Pause/Resume and Quit, and Pause freezes the
+6. Right-click offers Pause/Resume and Quit, and Pause freezes the
    charts while leaving the window responsive.
-6. Killing NVML access (simulated in tests) leaves CPU and RAM charts
+7. Killing NVML access (simulated in tests) leaves CPU and RAM charts
    updating.
-7. `./install.sh` makes the widget start on login.
-8. Test suite passes; measured self-CPU cost is recorded in the README.
+8. `./install.sh` makes the widget start on login.
+9. Test suite passes; measured self-CPU cost is recorded in the README.
