@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Launch the GPU widget using the system Python. No venv: every dependency
+# (pynvml, PyGObject, pycairo) is already installed system-wide.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+exec python3 -c 'import sys; from gpuwidget.app import main; sys.exit(main())' "$@"
