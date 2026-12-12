@@ -61,6 +61,11 @@ Y_LABEL_WIDTH = 26
 FONT = "Cantarell"
 
 
+def _y_scale_label(fraction: float, maximum: float) -> str:
+    """Compute y-axis label for a scale fraction. Percent: 0/50/100. Bytes: 0/half/max."""
+    return f"{fraction * maximum:.0f}"
+
+
 def _text(cr, x: float, y: float, label: str, color: str, size: float, right=False):
     cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(size)
@@ -101,8 +106,10 @@ def draw_chart(
         cr.line_to(plot_x + plot_w, y)
     cr.stroke()
 
-    # Y scale labels: percentages get 0/50/100, byte metrics get 0/half/total.
-    for fraction, label in ((1.0, "100"), (0.5, "50"), (0.0, "0")):
+    # Y scale labels: 0/half/max. Percentages get 0/50/100 since maximum=100.0;
+    # byte metrics get 0/half/total (e.g., 0/6/12 for a 12 GiB scale).
+    for fraction in (1.0, 0.5, 0.0):
+        label = _y_scale_label(fraction, maximum)
         y = plot_y + plot_h - fraction * plot_h + 3
         _text(cr, plot_x - 4, y, label, theme.TEXT_DIM, 8.0, right=True)
 
