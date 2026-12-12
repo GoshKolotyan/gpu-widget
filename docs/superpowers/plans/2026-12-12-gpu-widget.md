@@ -37,7 +37,7 @@ Every task's requirements implicitly include this section. Values are copied ver
 | `gpuwidget/collectors/nvme.py` | `read_nvme_temp()`, `read_device_info()`. Pure sysfs reads. |
 | `gpuwidget/history.py` | `History` — one `deque(maxlen=capacity)` per key. |
 | `gpuwidget/theme.py` | The palette and metric labels. One source, so three modules cannot drift into three different greens. |
-| `gpuwidget/chart.py` | `series_to_points()` pure geometry + `ChartPanel(Gtk.DrawingArea)` painting. |
+| `gpuwidget/chart.py` | `series_to_points()` pure geometry + `draw_chart()` cairo painting. Never imports `gi`: the window owns the widget, this module only paints into a context. |
 | `gpuwidget/storage_block.py` | `storage_rows()` pure layout + `StorageBlock(Gtk.DrawingArea)` painting. |
 | `gpuwidget/config.py` | Defaults, load with per-field repair, window position save. |
 | `gpuwidget/window.py` | Window hints, header, panel stack, shared axis, drag, context menu. |
@@ -2165,9 +2165,13 @@ git commit -m "feat: add config load with per-field repair"
   - `theme.rgb(hex: str) -> tuple[float, float, float]`, `theme.CARD`, `theme.GRID`, `theme.TEXT`, `theme.TEXT_DIM`, `theme.WARN`, `theme.SERIES: dict[str, str]` keyed by metric key.
   - `chart.draw_chart(cr, width, height, *, title, value_text, values, maximum, capacity, color) -> None` — paints one 64 px panel at the context's current origin.
   - `chart.PANEL_HEIGHT = 64`, `chart.TITLE_HEIGHT = 16`, `chart.PLOT_HEIGHT = 44`
-  - `chart.ChartPanel(Gtk.DrawingArea)` — thin wrapper; `set_series(values, maximum)`.
 
-`draw_chart` takes a cairo context rather than owning a widget, which is what lets it be tested headless: a test renders it to an `ImageSurface` and inspects pixels. No X display is involved.
+This module paints but owns no widget. `WidgetWindow` (Task 13) calls
+`draw_chart` once per panel inside its own `draw` handler, translating the
+context between panels, so there is no `Gtk.DrawingArea` subclass here and
+nothing in `chart.py` imports `gi`.
+
+`draw_chart` takes a cairo context rather than owning a widget, which is what lets it be tested headless: a test renders it to an `ImageSurface` and inspects pixels. No X display is involved. `cairo` is pycairo, not `gi`, so importing this module needs no display.
 
 - [ ] **Step 1: Write the failing theme test**
 
@@ -2369,8 +2373,8 @@ Expected: FAIL — `ImportError: cannot import name 'draw_chart'`
 
 ```python
 # --- painting ---------------------------------------------------------------
-# Imported lazily inside ChartPanel so the geometry half above stays
-# importable without gi, which is what lets tests run headless.
+# cairo is pycairo, not gi: importing this module needs no display, which is
+# what lets the pixel tests run headless.
 
 import cairo
 
@@ -2456,45 +2460,6 @@ def draw_chart(
         cr.stroke()
 
     cr.restore()
-```
-
-Then append the widget wrapper:
-
-```python
-def make_chart_panel(key: str, history, capacity: int):
-    """Build a Gtk.DrawingArea that paints `key` from `history`.
-
-    Imports gi locally: the geometry half of this module must stay
-    importable in a headless test process.
-    """
-    import gi
-
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
-
-    class ChartPanel(Gtk.DrawingArea):
-        def __init__(self):
-            super().__init__()
-            self.set_size_request(-1, PANEL_HEIGHT)
-            self.maximum = 100.0
-            self.value_text = "—"
-            self.connect("draw", self._on_draw)
-
-        def _on_draw(self, _widget, cr):
-            draw_chart(
-                cr,
-                self.get_allocated_width(),
-                self.get_allocated_height(),
-                title=theme.LABELS.get(key, key),
-                value_text=self.value_text,
-                values=history.series(key),
-                maximum=self.maximum,
-                capacity=capacity,
-                color=theme.SERIES.get(key, theme.TEXT),
-            )
-            return False
-
-    return ChartPanel()
 ```
 
 - [ ] **Step 8: Run both test files to verify they pass**
@@ -2737,13 +2702,13 @@ git commit -m "feat: add storage block painting with jitter-free columns"
 - Test: `tests/test_window_geometry.py`
 
 **Interfaces:**
-- Consumes: `theme`, `chart.PANEL_HEIGHT`, `chart.make_chart_panel`, `storage_block.storage_block_height`.
+- Consumes: `theme`, `chart.PANEL_HEIGHT`, `chart.draw_chart`, `storage_block.draw_storage_block`, `storage_block.storage_block_height`.
 - Produces:
   - `axis_labels(history_seconds: int) -> list[tuple[float, str]]` — (fraction across the axis, label).
   - `default_position(work_area, width, height, margin=24) -> tuple[int, int]`
   - `clamp_position(x, y, width, height, work_area) -> tuple[int, int]`
   - `window_height(chart_count: int, show_storage: bool, mount_count: int) -> int`
-  - `WidgetWindow(config, history, capacity, collectors_describe)` — the Gtk window. Methods: `set_header(text)`, `set_value(key, text, maximum)`, `set_storage(rows, device_text)`, `redraw()`, `toggle_pause()`, `paused` property.
+  - `WidgetWindow(config, history, capacity, on_move=None)` — the Gtk window. `on_move` is a callback invoked as `on_move(x, y)` after a debounced move, which is how the position reaches the config file. Methods: `set_header(text)`, `set_value(key, text, maximum)`, `set_storage(rows, device_text)`, `redraw()`, `toggle_pause()`, `paused` property. The device label and header arrive through `set_storage` and `set_header`; nothing passes a collector list in.
   - Layout constants: `TOP_PAD = 10`, `HEADER_HEIGHT = 28`, `AXIS_HEIGHT = 16`, `BLOCK_GAP = 12`, `BOTTOM_PAD = 10`.
 
 The geometry helpers are separated out because they encode the spec's pixel budget and the off-screen clamp, both of which are worth testing without a display.
