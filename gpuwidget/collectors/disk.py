@@ -19,11 +19,18 @@ log = logging.getLogger(__name__)
 GIB = float(1024 ** 3)
 PROC_MOUNTS = "/proc/mounts"
 
-# Pseudo-filesystems carry no meaningful capacity. Network filesystems are
-# absent from the allow-list for a sharper reason: statvfs on a hung mount
-# blocks indefinitely, and this runs on the UI thread.
+# Deny-list: filesystem types whose statvfs result is meaningless (pseudo
+# filesystems with no real capacity) or dangerous to call at all (network
+# filesystems, where statvfs on a hung mount blocks indefinitely in the
+# kernel -- and this call runs on the GTK main-loop thread, so a hang here
+# freezes the entire widget: no repaint, no drag, no way to quit).
 PSEUDO_FSTYPES = frozenset(
-    {"tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "autofs", "proc", "sysfs"}
+    {
+        "tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "autofs",
+        "proc", "sysfs",
+        # Network filesystems.
+        "nfs", "nfs4", "cifs", "smb3", "fuse.sshfs", "ceph", "glusterfs", "afs",
+    }
 )
 
 

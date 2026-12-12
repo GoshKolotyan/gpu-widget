@@ -1,5 +1,12 @@
-from gpuwidget.app import CollectorRunner, header_text, apply_tick
+from gpuwidget.app import (
+    CollectorRunner,
+    build_collectors,
+    device_line,
+    header_text,
+    apply_tick,
+)
 from gpuwidget.collectors.base import Sample
+from gpuwidget.collectors.disk import DiskCollector
 from gpuwidget.history import History
 
 
@@ -91,7 +98,31 @@ def test_a_recovered_collector_resumes_reporting_values():
     assert runner.poll()[0].value == 50.0, "must recover, not latch to gaps"
 
 
-def test_header_combines_the_device_name_with_selected_readings():
+def test_build_collectors_reports_only_the_disk_collectors_surviving_mounts():
+    """A mount that is configured but absent must not reach the render list.
+
+    DiskCollector.__init__ already filters mounts whose statvfs/fstype
+    checks fail, exposing the survivors as `.mounts`. build_collectors must
+    hand that filtered list back (not the raw config list), since callers
+    use it both for storage_rows() and for the window_height calculation,
+    and a bad mount must produce neither a row nor reserved pixels for one.
+    """
+    config = {
+        "gpu_index": 0,
+        "show_storage_block": True,
+        "storage": {
+            "mounts": ["/", "/this/mount/does/not/exist/on/any/machine"],
+            "device": "nvme0n1",
+        },
+    }
+    collectors, prefix, device_text, mounts = build_collectors(config)
+    assert mounts == ["/"], "the absent mount must be dropped from the render list"
+
+    disk = next(c for c in collectors if isinstance(c, DiskCollector))
+    assert mounts == disk.mounts, "must be the same filtered list the collector uses"
+
+
+def test_header_combines_the_device_name_with_selected_gpu_readings():
     samples = [
         Sample("gpu.temp", 48.0, 100.0, "C", "48°C"),
         Sample("gpu.power", 15.6, 170.0, "W", "16W"),
@@ -103,12 +134,64 @@ def test_header_combines_the_device_name_with_selected_readings():
     assert "48°C" in text
     assert "16W" in text
     assert "1.9GHz" in text
-    assert "SSD 40°C" in text, "NVMe temp should be tagged as SSD"
 
 
 def test_header_omits_readings_that_are_absent():
     text = header_text("RTX 3060", [])
     assert text == "RTX 3060"
+
+
+def test_header_no_longer_shows_the_ssd_temperature():
+    # I4: the SSD temperature moved to the storage block's device line.
+    # Acceptance criterion 3 lists only GPU name/temp/power/clock for the
+    # header, so nvme.temp must not leak into it even when present.
+    samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
+    text = header_text("RTX 3060", samples)
+    assert text == "RTX 3060"
+    assert "40" not in text
+    assert "SSD" not in text
+
+
+def test_device_line_appends_the_live_temperature_reading():
+    samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
+    text = device_line("KINGSTON SNV2S1000G 931 GB", samples)
+    assert text == "KINGSTON SNV2S1000G 931 GB 40°C"
+
+
+def test_device_line_falls_back_to_the_static_text_when_the_sample_is_a_gap():
+    samples = [Sample("nvme.temp", None, 0.0, "C", "—")]
+    text = device_line("KINGSTON SNV2S1000G 931 GB", samples)
+    assert text == "KINGSTON SNV2S1000G 931 GB"
+
+
+def test_device_line_falls_back_to_the_static_text_when_the_sample_is_missing():
+    text = device_line("KINGSTON SNV2S1000G 931 GB", [])
+    assert text == "KINGSTON SNV2S1000G 931 GB"
+
+
+def test_apply_tick_composes_the_storage_device_text_with_the_live_temperature():
+    class CapturingWindow:
+        def __init__(self):
+            self.storage_calls = []
+
+        def set_value(self, key, text, maximum):
+            pass
+
+        def set_header(self, text):
+            pass
+
+        def set_storage(self, rows, device_text):
+            self.storage_calls.append(device_text)
+
+        def redraw(self):
+            pass
+
+    history = History(capacity=10)
+    window = CapturingWindow()
+    config = {"charts": [], "show_storage_block": True}
+    samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
+    apply_tick(samples, config, history, window, ["/"], "KINGSTON SNV2S1000G 931 GB", "RTX 3060")
+    assert window.storage_calls == ["KINGSTON SNV2S1000G 931 GB 40°C"]
 
 
 def test_apply_tick_respects_charts_filter():

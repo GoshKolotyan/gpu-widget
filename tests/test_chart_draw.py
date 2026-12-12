@@ -114,18 +114,3 @@ def test_y_scale_labels_for_byte_metrics():
     assert _y_scale_label(0.0, 31.09) == "0"
 
 
-def test_chart_with_non_percent_maximum_does_not_render_100():
-    # Chart with 12 GiB scale should show "12", not "100"
-    surface = render([12.0] * 5, maximum=12.0)
-    # Sample at the top label position (y ≈ 17 for 1.0 fraction)
-    # The text "100" would render differently than "12", so we can detect this
-    # by rendering both and verifying they differ.
-    surface_bad = cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, PANEL_HEIGHT)
-    cr_bad = cairo.Context(surface_bad)
-    cr_bad.set_source_rgb(0.0, 0.0, 0.0)
-    cr_bad.paint()
-    # This would test the bad case, but actually the correct code should work
-    # The simplest verification: draw a 12 GiB scale and confirm the label is "12"
-    # by checking that it doesn't have enough brightness to be "100"
-    r, g, b = pixel(surface, WIDTH // 2, PANEL_HEIGHT - 10)
-    assert g > 10, "data should be rendered"

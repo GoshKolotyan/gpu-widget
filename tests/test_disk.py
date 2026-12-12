@@ -107,11 +107,24 @@ def test_mount_fstype_shadowing_last_entry_wins():
     assert mount_fstype("/mnt/stacked", MOUNTS) == "ext4"
 
 
-def test_network_filesystems_are_not_in_the_allowed_set():
-    # statvfs on a hung NFS mount blocks indefinitely and would freeze the
-    # UI thread, so these must never be pollable.
-    assert "squashfs" in PSEUDO_FSTYPES
-    assert "tmpfs" in PSEUDO_FSTYPES
+def test_network_filesystems_are_excluded_from_polling():
+    # statvfs on a hung network mount blocks indefinitely in the kernel, and
+    # that call runs on the GTK main-loop thread, so these must never be
+    # pollable: a frozen statvfs call here freezes the entire widget.
+    for fstype in ("nfs", "nfs4", "cifs", "smb3", "fuse.sshfs", "ceph", "glusterfs", "afs"):
+        assert fstype in PSEUDO_FSTYPES, f"{fstype} must be excluded"
+
+
+def test_an_nfs_mount_is_rejected_at_startup():
+    # End-to-end: a configured mount that is actually nfs4 (per the fixture
+    # proc_mounts) must not survive DiskCollector's startup filtering, or
+    # its statvfs would run on every tick and could hang the UI thread.
+    c = DiskCollector(
+        mounts=["/", "/mnt/nfs_share"],
+        mounts_path=MOUNTS,
+        statvfs=lambda m: FakeStat(),
+    )
+    assert c.mounts == ["/"]
 
 
 def test_statvfs_raising_mid_run_yields_gaps_for_that_mount():

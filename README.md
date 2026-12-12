@@ -8,10 +8,10 @@ corner of your eye: a glance tells you whether the GPU is saturated, how
 much VRAM is left, and whether the CPU is starving the data loader,
 without switching windows or opening a terminal.
 
-![screenshot placeholder](docs/screenshot.png)
+![The widget running: header with GPU name, temperature, power draw and clock; four stacked charts for GPU utilization, VRAM, CPU and RAM; a shared time axis; and a storage block showing the root filesystem at 91% full plus the SSD model, capacity and temperature](docs/screenshot.png)
 
-*(add a screenshot of the running widget here; see Step 4 of the
-implementation notes for what to expect on screen)*
+*Running on the machine described under Requirements. The storage bar is
+red because that disk is past the 90% warning threshold.*
 
 ## Requirements
 
@@ -94,8 +94,7 @@ header.
 - An undecorated, translucent card, about 420×400 pixels, that floats
   above other windows and is absent from both the GNOME taskbar and
   Alt-Tab.
-- A header with the GPU name, temperature, power draw and clock, plus
-  the SSD temperature.
+- A header with the GPU name, temperature, power draw and clock.
 - Four stacked charts (GPU utilization, VRAM, CPU, RAM), each filling in
   from the right edge and scrolling leftward once a second, sharing a
   single time axis (`-120s` / `-60s` / `now`).
@@ -132,7 +131,12 @@ values changed) is needed at this time.
   there is no multi-GPU chart layout.
 - **Local, mounted filesystems only.** The storage block reads free
   space via `statvfs`, which only works for mounts the kernel already
-  knows about; network filesystems are not specially handled.
+  knows about. Network filesystems (`nfs`, `nfs4`, `cifs`, `smb3`,
+  `fuse.sshfs`, `ceph`, `glusterfs`, `afs`) are deliberately excluded at
+  startup: `statvfs` on a hung network mount blocks indefinitely in the
+  kernel, and that call runs on the GTK main-loop thread, so a configured
+  network mount could freeze the entire widget rather than just degrade
+  one row.
 - **No unmounted-partition reporting.** A partition that isn't mounted
   (for example an unmounted Windows partition on a dual-boot machine)
   cannot be measured this way and simply doesn't appear; the widget does

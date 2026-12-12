@@ -4,3 +4,4 @@ tmpfs /run tmpfs rw,nosuid,nodev,noexec 0 0
 /dev/mapper/vg0-mnt_stacked /mnt/stacked btrfs rw,relatime 0 0
 /dev/nvme0n1p6 /mnt/stacked ext4 rw,relatime 0 0
 /dev/loop13 /snap/core22/2045 squashfs ro,nodev,relatime 0 0
+fileserver:/export/data /mnt/nfs_share nfs4 rw,relatime 0 0

@@ -15,7 +15,7 @@ from .storage_block import storage_rows
 
 log = logging.getLogger(__name__)
 
-HEADER_KEYS = ("gpu.temp", "gpu.power", "gpu.clock_sm", "nvme.temp")
+HEADER_KEYS = ("gpu.temp", "gpu.power", "gpu.clock_sm")
 
 
 class CollectorRunner:
@@ -48,18 +48,37 @@ class CollectorRunner:
 
 
 def header_text(prefix: str, samples) -> str:
-    """Device name followed by the non-charted readings, space separated."""
+    """Device name followed by the non-charted GPU readings, space separated.
+
+    The SSD temperature is not part of the header: acceptance criterion 3
+    lists only GPU name, temperature, power and clock, and the SSD
+    temperature belongs on the storage block's device line instead (see
+    device_line below).
+    """
     by_key = {s.key: s for s in samples}
     parts = [prefix]
     for key in HEADER_KEYS:
         sample = by_key.get(key)
         if sample is not None and sample.value is not None:
-            # Tag NVMe temp to distinguish from GPU temp
-            if key == "nvme.temp":
-                parts.append(f"SSD {sample.text}")
-            else:
-                parts.append(sample.text)
+            parts.append(sample.text)
     return "   ".join(parts)
+
+
+def device_line(device_text: str, samples) -> str:
+    """The static SSD describe() string plus the live temperature reading.
+
+    `device_text` (model + capacity) never changes after startup, but the
+    temperature is a per-tick Sample like any other, so it is composed in
+    here rather than baked into device_text once. Falls back to just
+    `device_text` when the nvme.temp sample is missing or is itself a gap
+    (sysfs path absent, or the collector failed this tick) -- per spec §8,
+    the device line then omits the temperature but still renders.
+    """
+    by_key = {s.key: s for s in samples}
+    temp = by_key.get("nvme.temp")
+    if temp is not None and temp.value is not None:
+        return f"{device_text} {temp.text}" if device_text else temp.text
+    return device_text
 
 
 def apply_tick(samples, config, history, window, mounts, device_text, prefix):
@@ -74,12 +93,20 @@ def apply_tick(samples, config, history, window, mounts, device_text, prefix):
             window.set_value(sample.key, sample.text, sample.maximum)
     window.set_header(header_text(prefix, samples))
     if config["show_storage_block"]:
-        window.set_storage(storage_rows(samples, mounts), device_text)
+        window.set_storage(storage_rows(samples, mounts), device_line(device_text, samples))
     window.redraw()
 
 
 def build_collectors(config: dict):
-    """Assemble the collector list. Returns (collectors, prefix, device_text)."""
+    """Assemble the collector list.
+
+    Returns (collectors, prefix, device_text, mounts), where `mounts` is
+    DiskCollector's *filtered* survivor list -- not the raw config list --
+    since both storage_rows() and the window_height calculation must agree
+    with the collector about which mounts actually exist. A mount that is
+    configured but absent must produce neither a rendered row nor reserved
+    window pixels.
+    """
     collectors = []
     prefix = "No GPU"
 
@@ -94,14 +121,16 @@ def build_collectors(config: dict):
     collectors.append(MemoryCollector())
 
     device_text = ""
+    mounts: list[str] = []
     if config["show_storage_block"]:
         disk = DiskCollector(mounts=config["storage"]["mounts"])
         collectors.append(disk)
+        mounts = disk.mounts
         nvme = NvmeTempCollector(device=config["storage"]["device"])
         collectors.append(nvme)
         device_text = nvme.describe()
 
-    return collectors, prefix, device_text
+    return collectors, prefix, device_text, mounts
 
 
 def main(argv=None) -> int:
@@ -118,13 +147,12 @@ def main(argv=None) -> int:
     config_path = argv[0] if argv else None
     config = load(config_path)
 
-    collectors, prefix, device_text = build_collectors(config)
+    collectors, prefix, device_text, mounts = build_collectors(config)
     runner = CollectorRunner(collectors)
 
     capacity = capacity_for(config["history_seconds"], config["poll_interval_ms"])
     history = History(capacity)
 
-    mounts = config["storage"]["mounts"] if config["show_storage_block"] else []
     config["window"]["height"] = window_height(
         chart_count=len(config["charts"]),
         show_storage=config["show_storage_block"],

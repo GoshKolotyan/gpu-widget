@@ -164,7 +164,19 @@ class WidgetWindow(Gtk.Window):
         self._header = text
 
     def set_value(self, key: str, text: str, maximum: float) -> None:
-        self._values[key] = (text, maximum)
+        # A gap sample carries maximum=0.0 (app.py has no real scale to
+        # offer when a collector fails this tick). Overwriting the stored
+        # scale with that 0 would hit chart.py's maximum<=0 guard, which
+        # clamps every *retained* sample in history to the baseline too --
+        # turning two minutes of real history into a false flat line.
+        # Keep the last known-good scale across a gap; only the text
+        # (which still shows the gap glyph) and the chart's own gap
+        # splitting need to change.
+        if maximum <= 0:
+            _, previous_maximum = self._values.get(key, ("—", 100.0))
+            self._values[key] = (text, previous_maximum)
+        else:
+            self._values[key] = (text, maximum)
 
     def set_storage(self, rows, device_text: str) -> None:
         self._rows = rows
@@ -309,9 +321,16 @@ class WidgetWindow(Gtk.Window):
         return False
 
     def _on_destroy(self, _widget) -> None:
-        # Belt-and-braces: with the position captured eagerly above, a late
-        # timer can no longer report stale/wrong coordinates, but there is
-        # no reason to let it fire into a torn-down window at all.
+        # Flush, don't cancel: if a debounced save is still pending here
+        # (e.g. "drag, then quit from the context menu within 500ms"), the
+        # new position has already been captured in _pending_position, and
+        # discarding it would silently lose the drag -- which defeats
+        # acceptance criterion 5 (position restored after quit/relaunch),
+        # just via a different bug than the (0, 0) one this debounce was
+        # originally built to avoid. _save_position touches no GTK state --
+        # it only forwards the already-captured coordinates to the on_move
+        # callback -- so calling it directly during teardown is safe.
         if self._save_timer is not None:
             GLib.source_remove(self._save_timer)
             self._save_timer = None
+            self._save_position()
