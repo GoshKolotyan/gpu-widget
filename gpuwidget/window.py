@@ -91,6 +91,7 @@ class WidgetWindow(Gtk.Window):
         self._capacity = capacity
         self._on_move = on_move
         self._save_timer = None
+        self._pending_position = None
 
         self._header = ""
         self._values: dict[str, tuple[str, float]] = {}
@@ -100,7 +101,6 @@ class WidgetWindow(Gtk.Window):
 
         self._charts = list(config["charts"])
         self._show_storage = bool(config["show_storage_block"])
-        self._mounts = list(config["storage"]["mounts"])
 
         width = config["window"]["width"]
         height = config["window"]["height"]
@@ -115,6 +115,7 @@ class WidgetWindow(Gtk.Window):
         self.connect("draw", self._on_draw)
         self.connect("button-press-event", self._on_button_press)
         self.connect("configure-event", self._on_configure)
+        self.connect("destroy", self._on_destroy)
         self.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.STRUCTURE_MASK
         )
@@ -195,7 +196,7 @@ class WidgetWindow(Gtk.Window):
         cr.translate(10, TOP_PAD)
         inner = width - 20
 
-        self._draw_header(cr, inner)
+        self._draw_header(cr)
         cr.translate(0, HEADER_HEIGHT)
 
         for key in self._charts:
@@ -223,7 +224,7 @@ class WidgetWindow(Gtk.Window):
         cr.restore()
         return False
 
-    def _draw_header(self, cr, width: float) -> None:
+    def _draw_header(self, cr) -> None:
         cr.select_font_face("Cantarell", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         cr.set_font_size(12.0)
         cr.set_source_rgb(*theme.rgb(theme.TEXT))
@@ -288,6 +289,14 @@ class WidgetWindow(Gtk.Window):
     def _on_configure(self, _widget, _event) -> bool:
         # Debounced: a drag emits a configure-event per motion frame, and
         # writing the config file on each one would thrash the disk.
+        #
+        # The position is captured now, while the window is still live,
+        # rather than re-queried when the debounce timer fires. By then the
+        # window may already be destroyed (e.g. "drag, then quit from the
+        # context menu within 500ms"), and get_position() on a destroyed
+        # Gtk.Window silently returns (0, 0) instead of raising — which
+        # would otherwise write the wrong coordinates to the config file.
+        self._pending_position = self.get_position()
         if self._save_timer is not None:
             GLib.source_remove(self._save_timer)
         self._save_timer = GLib.timeout_add(SAVE_DEBOUNCE_MS, self._save_position)
@@ -295,7 +304,14 @@ class WidgetWindow(Gtk.Window):
 
     def _save_position(self) -> bool:
         self._save_timer = None
-        if self._on_move is not None:
-            x, y = self.get_position()
-            self._on_move(x, y)
+        if self._on_move is not None and self._pending_position is not None:
+            self._on_move(*self._pending_position)
         return False
+
+    def _on_destroy(self, _widget) -> None:
+        # Belt-and-braces: with the position captured eagerly above, a late
+        # timer can no longer report stale/wrong coordinates, but there is
+        # no reason to let it fire into a torn-down window at all.
+        if self._save_timer is not None:
+            GLib.source_remove(self._save_timer)
+            self._save_timer = None
