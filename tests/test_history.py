@@ -1,3 +1,5 @@
+import pytest
+
 from gpuwidget.history import History, capacity_for
 
 
@@ -55,3 +57,15 @@ def test_returned_series_is_a_copy_callers_cannot_corrupt():
     h.push("gpu.util", 1.0)
     h.series("gpu.util").append(99.0)
     assert h.series("gpu.util") == [1.0]
+
+
+def test_history_init_rejects_capacity_below_two():
+    """History.__init__ rejects capacity < 2 outright (distinct from capacity_for floor)."""
+    with pytest.raises(ValueError, match="capacity must be at least 2"):
+        History(capacity=1)
+
+
+def test_history_init_rejects_capacity_zero():
+    """History.__init__ rejects capacity < 2 outright (distinct from capacity_for floor)."""
+    with pytest.raises(ValueError, match="capacity must be at least 2"):
+        History(capacity=0)
