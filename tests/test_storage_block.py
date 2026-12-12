@@ -80,8 +80,59 @@ def test_mount_order_follows_the_config_not_the_sample_order():
     assert [r.mount for r in rows] == ["/data", "/"]
 
 
-def test_fraction_lower_clamp_at_zero_percent():
-    # Verify that the max(pct / 100.0, 0.0) lower clamp is defensive
-    (empty,) = storage_rows(samples(0.0, 100.0, 100.0, "/"), ["/"])
-    assert empty.percent == 0
-    assert empty.fraction == pytest.approx(0.0)
+def test_fraction_lower_clamp_guards_negative_percent():
+    # Boundary guard: negative used feeds percent(-5, 20)=-33, unclamped fraction=-0.33.
+    # This is not a realistic disk state (used cannot be negative), but storage_rows is
+    # handed Sample objects by a caller and must guard against malformed input so the
+    # painting task does not render a negative-width rectangle.
+    (row,) = storage_rows(samples(-5.0, 20.0, 100.0, "/"), ["/"])
+    assert row.percent == -33
+    assert row.fraction == 0.0  # Clamped; without max(..., 0.0) this fails
+
+
+def test_fraction_upper_clamp_guards_negative_avail():
+    # Boundary guard: negative avail feeds percent(100, -50)=200, unclamped fraction=2.0.
+    # Again not realistic, but guards the painting task against invalid rectangle widths.
+    (row,) = storage_rows(samples(100.0, -50.0, 100.0, "/"), ["/"])
+    assert row.percent == 200
+    assert row.fraction == 1.0  # Clamped; without min(..., 1.0) this fails
+
+
+def test_mixed_gap_used_missing_avail_valid():
+    # Mixed-gap case: avail key present and valid, used key missing.
+    data = [Sample("disk.avail:/", 50.0, 100.0, "GiB", "")]
+    (row,) = storage_rows(data, ["/"])
+    assert row.percent is None
+    assert row.used_text == "—"
+    assert row.avail_text == "—"
+    assert row.total_text == "—"
+
+
+def test_mixed_gap_avail_missing_used_valid():
+    # Mixed-gap case: used key present and valid, avail key missing.
+    data = [Sample("disk.used:/", 50.0, 100.0, "GiB", "")]
+    (row,) = storage_rows(data, ["/"])
+    assert row.percent is None
+    assert row.avail_text == "—"
+
+
+def test_mixed_gap_used_none_avail_valid():
+    # Mixed-gap case: avail present and valid, used value is None.
+    data = [
+        Sample("disk.used:/", None, 0.0, "GiB", "—"),
+        Sample("disk.avail:/", 50.0, 100.0, "GiB", ""),
+    ]
+    (row,) = storage_rows(data, ["/"])
+    assert row.percent is None
+    assert row.used_text == "—"
+
+
+def test_mixed_gap_avail_none_used_valid():
+    # Mixed-gap case: used present and valid, avail value is None.
+    data = [
+        Sample("disk.used:/", 50.0, 100.0, "GiB", ""),
+        Sample("disk.avail:/", None, 0.0, "GiB", "—"),
+    ]
+    (row,) = storage_rows(data, ["/"])
+    assert row.percent is None
+    assert row.avail_text == "—"
