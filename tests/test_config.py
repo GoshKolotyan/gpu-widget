@@ -94,6 +94,14 @@ def test_boolean_true_is_rejected_for_poll_interval_ms(tmp_path):
     assert load(str(path))["poll_interval_ms"] == 1000
 
 
+def test_valid_history_seconds_is_kept(tmp_path):
+    """Test that a valid custom history_seconds value is preserved."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"history_seconds": 60}))
+    cfg = load(str(path))
+    assert cfg["history_seconds"] == 60, "Valid custom value should be kept"
+
+
 def test_negative_opacity_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": -0.5}))
@@ -103,6 +111,13 @@ def test_negative_opacity_is_rejected(tmp_path):
 def test_zero_opacity_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": 0.0}))
+    assert load(str(path))["opacity"] == 0.88
+
+
+def test_boolean_true_is_rejected_for_opacity(tmp_path):
+    """Test that boolean true is rejected for opacity (not coerced to float)."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"opacity": True}))
     assert load(str(path))["opacity"] == 0.88
 
 
@@ -192,3 +207,38 @@ def test_unknown_config_keys_are_ignored(tmp_path):
     cfg = load(str(path))
     assert cfg["poll_interval_ms"] == 500
     assert "unknown_key" not in cfg
+
+
+def test_gpu_index_valid_value_is_kept(tmp_path):
+    """Test that a valid custom gpu_index value is preserved."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"gpu_index": 2}))
+    cfg = load(str(path))
+    assert cfg["gpu_index"] == 2, "Valid gpu_index should be kept"
+
+
+def test_charts_valid_value_is_kept(tmp_path):
+    """Test that a valid custom charts value is preserved."""
+    path = tmp_path / "config.json"
+    custom_charts = ["gpu.util", "cpu.util"]
+    path.write_text(json.dumps({"charts": custom_charts}))
+    cfg = load(str(path))
+    assert cfg["charts"] == custom_charts, "Valid charts should be kept"
+
+
+def test_show_storage_block_false_is_kept(tmp_path):
+    """Test that show_storage_block can be set to false."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"show_storage_block": False}))
+    cfg = load(str(path))
+    assert cfg["show_storage_block"] is False, "Valid show_storage_block=false should be kept"
+
+
+def test_storage_valid_value_is_kept(tmp_path):
+    """Test that a valid custom storage value is preserved."""
+    path = tmp_path / "config.json"
+    custom_storage = {"mounts": ["/mnt/data"], "device": "sda1"}
+    path.write_text(json.dumps({"storage": custom_storage}))
+    cfg = load(str(path))
+    assert cfg["storage"]["mounts"] == ["/mnt/data"]
+    assert cfg["storage"]["device"] == "sda1"

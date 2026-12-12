@@ -39,7 +39,7 @@ def _valid(key: str, value) -> bool:
     if key == "history_seconds":
         return _positive_int(value)
     if key == "opacity":
-        return isinstance(value, (int, float)) and 0.0 < float(value) <= 1.0
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0.0 < float(value) <= 1.0
     if key == "gpu_index":
         return isinstance(value, int) and not isinstance(value, bool) and value >= 0
     if key == "charts":
@@ -56,7 +56,7 @@ def _valid(key: str, value) -> bool:
 def _merge_window(target: dict, raw: dict) -> None:
     for key in ("x", "y"):
         value = raw.get(key)
-        if value is None or isinstance(value, int) and not isinstance(value, bool):
+        if value is None or (isinstance(value, int) and not isinstance(value, bool)):
             target[key] = value
     for key in ("width", "height"):
         if _positive_int(raw.get(key)):
