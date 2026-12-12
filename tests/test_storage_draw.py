@@ -64,8 +64,12 @@ def test_a_disk_at_or_above_ninety_percent_uses_the_warning_hue():
     ok_surface, _ = render(rows_for(10.0, 90.0, 100.0))
     warn_pixel = pixel(warn_surface, 60, 14 + 11)
     ok_pixel = pixel(ok_surface, 60, 14 + 11)
-    # WARN is #F0564C, red-dominant; the normal hue is not.
-    assert warn_pixel[0] > warn_pixel[1]
+    # WARN is #F0564C (red-dominant: 240>76), normal is #B07CF0 (blue-dominant: 240>176).
+    # Both happen to have red > green, so the distinction is red-versus-blue dominance.
+    r_warn, g_warn, b_warn = warn_pixel
+    r_ok, g_ok, b_ok = ok_pixel
+    assert r_warn > b_warn, f"Warning pixel should be red-dominant, got rgb=({r_warn}, {g_warn}, {b_warn})"
+    assert b_ok > r_ok, f"Normal pixel should be blue-dominant, got rgb=({r_ok}, {g_ok}, {b_ok})"
     assert warn_pixel != ok_pixel
 
 
