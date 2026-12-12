@@ -51,9 +51,12 @@ def test_drawing_returns_the_height_it_consumed():
 
 
 def test_a_filled_bar_paints_pixels_near_the_left_of_the_bar():
-    surface, _ = render(rows_for(198.28, 16.23, 226.06))
+    surface, _ = render(rows_for(80.0, 20.0, 100.0))
     # The bar row starts below the 14 px section label; sample inside it.
-    assert pixel(surface, 60, 14 + 11) != (0, 0, 0)
+    # Data fill is #B07CF0 at 0.85 alpha: (r=176, g=124, b=240), so blue > red > green.
+    # Test data 80/20 gives 80% which is < 90% threshold, so normal hue is used.
+    r, g, b = pixel(surface, 60, 14 + 11)
+    assert b > r > g, f"Expected blue-dominant pixel, got rgb=({r}, {g}, {b})"
 
 
 def test_a_disk_at_or_above_ninety_percent_uses_the_warning_hue():
@@ -72,8 +75,24 @@ def test_an_unavailable_row_draws_without_raising():
 
 
 def test_drawing_no_rows_still_draws_the_device_line():
-    _, consumed = render([])
+    surface_with_text, consumed = render([])
+    surface_no_text, _ = render([], device_text=" ")  # Single space to differ from default
+
+    # The device line is in the last 16 pixels of the returned height.
+    device_band_start = int(storage_block_height(0)) - 16
+
+    # Surfaces should differ in the device-line band due to different text.
+    def surfaces_differ_in_band(surf1, surf2, start_y, height):
+        for y in range(start_y, start_y + height):
+            for x in range(WIDTH):
+                if pixel(surf1, x, y) != pixel(surf2, x, y):
+                    return True
+        return False
+
     assert consumed == storage_block_height(0)
+    # Rendering with different device_text should produce different pixels in the band.
+    assert surfaces_differ_in_band(surface_with_text, surface_no_text, device_band_start, 16), \
+        "Different device_text should produce different pixels in device-line band"
 
 
 def test_two_mounts_render_without_raising():
