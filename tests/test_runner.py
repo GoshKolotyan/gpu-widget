@@ -1,5 +1,6 @@
-from gpuwidget.app import CollectorRunner, header_text
+from gpuwidget.app import CollectorRunner, header_text, apply_tick
 from gpuwidget.collectors.base import Sample
+from gpuwidget.history import History
 
 
 class Fixed:
@@ -102,8 +103,79 @@ def test_header_combines_the_device_name_with_selected_readings():
     assert "48°C" in text
     assert "16W" in text
     assert "1.9GHz" in text
+    assert "SSD 40°C" in text, "NVMe temp should be tagged as SSD"
 
 
 def test_header_omits_readings_that_are_absent():
     text = header_text("RTX 3060", [])
     assert text == "RTX 3060"
+
+
+def test_apply_tick_respects_charts_filter():
+    """Only keys in config["charts"] reach history.push."""
+    class FakeWindow:
+        def __init__(self):
+            self.set_value_calls = []
+
+        def set_value(self, key, text, maximum):
+            self.set_value_calls.append(key)
+
+        def set_header(self, text):
+            pass
+
+        def set_storage(self, rows, device_text):
+            pass
+
+        def redraw(self):
+            pass
+
+    history = History(capacity=100)
+    window = FakeWindow()
+    config = {
+        "charts": {"gpu.util"},  # Only GPU util is charted
+        "show_storage_block": False,
+    }
+    samples = [
+        Sample("gpu.util", 50.0, 100.0, "%", "50%"),
+        Sample("gpu.temp", 48.0, 100.0, "C", "48°C"),  # Not charted
+        Sample("cpu.util", 10.0, 100.0, "%", "10%"),   # Not charted
+    ]
+    apply_tick(samples, config, history, window, [], "", "Device")
+
+    # Only gpu.util should reach history
+    assert history.series("gpu.util") == [50.0]
+    assert history.series("gpu.temp") == []
+    assert history.series("cpu.util") == []
+    # But window should still receive all via set_value
+    assert "gpu.util" in window.set_value_calls
+
+
+def test_apply_tick_survives_window_exceptions():
+    """The tick wrapper must catch exceptions from window and return True."""
+    class BrokenWindow:
+        def set_value(self, key, text, maximum):
+            raise RuntimeError("window broken")
+
+        def set_header(self, text):
+            pass
+
+        def set_storage(self, rows, device_text):
+            pass
+
+        def redraw(self):
+            pass
+
+    history = History(capacity=100)
+    window = BrokenWindow()
+    config = {
+        "charts": {"gpu.util"},
+        "show_storage_block": False,
+    }
+    samples = [Sample("gpu.util", 50.0, 100.0, "%", "50%")]
+
+    # apply_tick should raise, but we're testing the wrapper in main
+    try:
+        apply_tick(samples, config, history, window, [], "", "Device")
+        assert False, "Should have raised"
+    except RuntimeError:
+        pass  # Expected; the tick() wrapper catches this

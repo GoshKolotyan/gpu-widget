@@ -54,8 +54,28 @@ def header_text(prefix: str, samples) -> str:
     for key in HEADER_KEYS:
         sample = by_key.get(key)
         if sample is not None and sample.value is not None:
-            parts.append(sample.text)
+            # Tag NVMe temp to distinguish from GPU temp
+            if key == "nvme.temp":
+                parts.append(f"SSD {sample.text}")
+            else:
+                parts.append(sample.text)
     return "   ".join(parts)
+
+
+def apply_tick(samples, config, history, window, mounts, device_text, prefix):
+    """Apply a tick's worth of samples to history and window (testable, no GTK).
+
+    Handles the push/filter/header/storage/redraw work after runner.poll().
+    Raises if window methods raise.
+    """
+    for sample in samples:
+        if sample.key in config["charts"]:
+            history.push(sample.key, sample.value)
+            window.set_value(sample.key, sample.text, sample.maximum)
+    window.set_header(header_text(prefix, samples))
+    if config["show_storage_block"]:
+        window.set_storage(storage_rows(samples, mounts), device_text)
+    window.redraw()
 
 
 def build_collectors(config: dict):
@@ -120,18 +140,15 @@ def main(argv=None) -> int:
     window.set_storage([], device_text)
 
     def tick() -> bool:
-        if window.paused:
+        try:
+            if window.paused:
+                return True
+            samples = runner.poll()
+            apply_tick(samples, config, history, window, mounts, device_text, prefix)
             return True
-        samples = runner.poll()
-        for sample in samples:
-            if sample.key in config["charts"]:
-                history.push(sample.key, sample.value)
-                window.set_value(sample.key, sample.text, sample.maximum)
-        window.set_header(header_text(prefix, samples))
-        if config["show_storage_block"]:
-            window.set_storage(storage_rows(samples, mounts), device_text)
-        window.redraw()
-        return True
+        except Exception:
+            log.exception("tick failed")
+            return True
 
     tick()
     GLib.timeout_add(config["poll_interval_ms"], tick)
