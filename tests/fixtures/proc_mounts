@@ -1,0 +1,4 @@
+/dev/nvme0n1p5 / ext4 rw,relatime,errors=remount-ro 0 0
+/dev/nvme0n1p1 /boot/efi vfat rw,relatime 0 0
+tmpfs /run tmpfs rw,nosuid,nodev,noexec 0 0
+/dev/loop13 /snap/core22/2045 squashfs ro,nodev,relatime 0 0
