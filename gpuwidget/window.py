@@ -46,6 +46,27 @@ def default_position(
     return area_x + area_w - width - margin, area_y + margin
 
 
+def work_area_for_position(x, y, monitors, primary_index: int = 0):
+    """Work area of the monitor a saved position belongs to.
+
+    `monitors` is a list of (geometry, work_area) pairs, each a 4-tuple of
+    (x, y, width, height). Membership is tested against the GEOMETRY, not
+    the work area, because a window may legitimately sit under a panel or
+    dock and still belong to that monitor.
+
+    Falls back to the primary when the position is on no monitor at all —
+    which is what happens when the monitor it was saved on has since been
+    unplugged — so the widget comes back somewhere visible rather than
+    off-screen.
+    """
+    if x is not None and y is not None:
+        for geometry, work_area in monitors:
+            gx, gy, gw, gh = geometry
+            if gx <= x < gx + gw and gy <= y < gy + gh:
+                return work_area
+    return monitors[primary_index][1]
+
+
 def clamp_position(
     x: int, y: int, width: int, height: int, work_area
 ) -> tuple[int, int]:
@@ -141,18 +162,44 @@ class WidgetWindow(Gtk.Window):
             # No compositor: fall back to an opaque card rather than failing.
             self._translucent = False
 
-    def _work_area(self):
+    def _monitors(self):
+        """Every monitor as (geometry, work_area), plus the primary's index."""
         display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        rect = monitor.get_workarea()
-        return rect.x, rect.y, rect.width, rect.height
+        primary = display.get_primary_monitor()
+        primary_geometry = primary.get_geometry() if primary is not None else None
+
+        monitors = []
+        primary_index = 0
+        for index in range(display.get_n_monitors()):
+            monitor = display.get_monitor(index)
+            geometry, work_area = monitor.get_geometry(), monitor.get_workarea()
+            if primary_geometry is not None and (
+                geometry.x == primary_geometry.x and geometry.y == primary_geometry.y
+            ):
+                primary_index = index
+            monitors.append(
+                (
+                    (geometry.x, geometry.y, geometry.width, geometry.height),
+                    (work_area.x, work_area.y, work_area.width, work_area.height),
+                )
+            )
+        return monitors, primary_index
+
+    def _work_area(self, x=None, y=None):
+        monitors, primary_index = self._monitors()
+        return work_area_for_position(x, y, monitors, primary_index)
 
     def _place(self) -> None:
         window = self._config["window"]
-        area = self._work_area()
         if window["x"] is None or window["y"] is None:
+            area = self._work_area()
             x, y = default_position(area, window["width"], window["height"])
         else:
+            # Clamp against the monitor the saved position is on, not the
+            # primary: clamping a second-monitor position against the
+            # primary's work area drags the widget back onto the wrong
+            # monitor on every launch.
+            area = self._work_area(window["x"], window["y"])
             x, y = clamp_position(
                 window["x"], window["y"], window["width"], window["height"], area
             )

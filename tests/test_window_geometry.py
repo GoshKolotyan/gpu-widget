@@ -3,6 +3,7 @@ from gpuwidget.window import (
     clamp_position,
     default_position,
     window_height,
+    work_area_for_position,
 )
 
 WORK_AREA = (0, 0, 1920, 1080)  # x, y, width, height
@@ -67,3 +68,42 @@ def test_clamp_handles_a_window_larger_than_the_work_area():
     # A monitor smaller than the widget must not produce a negative origin.
     x, y = clamp_position(10, 10, 2000, 1200, WORK_AREA)
     assert (x, y) == (0, 0)
+
+
+# Real geometry from a two-monitor setup: a primary with a left dock and a
+# top bar, and a secondary to its right with no panels at all.
+DEL_PRIMARY = ((0, 0, 1920, 1080), (70, 27, 1850, 1053))
+AOC_SECOND = ((1920, 0, 1920, 1080), (1920, 0, 1920, 1080))
+MONITORS = [DEL_PRIMARY, AOC_SECOND]
+
+
+def test_a_position_on_the_second_monitor_uses_that_monitors_work_area():
+    assert work_area_for_position(3396, 656, MONITORS, 0) == AOC_SECOND[1]
+
+
+def test_a_position_on_the_primary_uses_the_primary_work_area():
+    assert work_area_for_position(100, 100, MONITORS, 0) == DEL_PRIMARY[1]
+
+
+def test_a_position_on_no_monitor_falls_back_to_the_primary():
+    # The monitor the position was saved on has since been unplugged.
+    assert work_area_for_position(3396, 656, [DEL_PRIMARY], 0) == DEL_PRIMARY[1]
+
+
+def test_an_unset_position_falls_back_to_the_primary():
+    assert work_area_for_position(None, None, MONITORS, 0) == DEL_PRIMARY[1]
+
+
+def test_membership_uses_geometry_not_work_area():
+    # y=10 is above the primary's work area (which starts at y=27, below the
+    # top bar) but still within its geometry, so it belongs to the primary
+    # rather than falling through to the fallback.
+    assert work_area_for_position(500, 10, MONITORS, 0) == DEL_PRIMARY[1]
+
+
+def test_a_second_monitor_position_survives_clamping():
+    # The regression this all exists for: clamping a second-monitor position
+    # against the primary's work area used to drag x from 3396 back to 1500,
+    # yanking the widget onto the wrong monitor on every launch.
+    area = work_area_for_position(3396, 656, MONITORS, 0)
+    assert clamp_position(3396, 656, 420, 400, area) == (3396, 656)
