@@ -41,6 +41,32 @@ runs `gpuwidget.app.main()` with the system Python.
 To stop it, right-click the widget and choose **Quit** (or just close the
 process).
 
+### A `gpu-widget` command on your PATH
+
+To launch it from anywhere instead of from the checkout, symlink it into
+`~/.local/bin` (already on `PATH` on a default Ubuntu install, which adds
+the directory in `~/.profile` when it exists):
+
+```bash
+ln -sf "$PWD/gpu-widget" ~/.local/bin/gpu-widget
+```
+
+A symlink is enough — the launcher resolves itself with `readlink -f`
+before `cd`-ing, so it finds the package no matter where it is invoked
+from or what it is called. It also means `git pull` updates the command;
+there is nothing to reinstall.
+
+| Command | What it does |
+|---|---|
+| `gpu-widget` | Run in the foreground; Ctrl+C stops it. |
+| `setsid gpu-widget &` | Run detached, so it survives closing the terminal. |
+| `gpu-widget ~/other.json` | Use a different config file (see below). |
+| `pkill -f gpuwidget.app` | Stop it from anywhere. |
+
+`gpu-widget &` on its own backgrounds the process but still ties it to
+the terminal, so closing the window takes the widget with it. Use
+`setsid` if you want it to outlive the shell you started it from.
+
 ### Autostart at login
 
 ```bash
