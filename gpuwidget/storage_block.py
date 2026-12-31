@@ -1,9 +1,7 @@
 """Storage block layout.
 
-The pure half turns samples into rows of display fields. Each number is a
-separate field rather than one pre-padded string: space padding does not
-align under a proportional font, so the renderer right-aligns each field
-at a fixed x instead. That makes column jitter structurally impossible.
+The pure half turns samples into rows of display fields; the painting half
+gives each mount a single line: label, usage bar, free space.
 """
 
 from dataclasses import dataclass
@@ -20,9 +18,7 @@ class StorageRow:
     percent: int | None
     fraction: float
     warn: bool
-    used_text: str
     avail_text: str
-    total_text: str
 
 
 def _unavailable(mount: str) -> StorageRow:
@@ -31,9 +27,7 @@ def _unavailable(mount: str) -> StorageRow:
         percent=None,
         fraction=0.0,
         warn=False,
-        used_text=GAP_TEXT,
         avail_text=GAP_TEXT,
-        total_text=GAP_TEXT,
     )
 
 
@@ -56,9 +50,7 @@ def storage_rows(samples: list[Sample], mounts: list[str]) -> list[StorageRow]:
                 percent=pct,
                 fraction=min(max(pct / 100.0, 0.0), 1.0),
                 warn=pct >= WARN_PERCENT,
-                used_text=f"{gb_ceil(used.value)}",
-                avail_text=f"{gb_ceil(avail.value)}",
-                total_text=f"{gb_ceil(used.maximum)} GB",
+                avail_text=f"{gb_ceil(avail.value)} GB free",
             )
         )
     return rows
@@ -66,86 +58,66 @@ def storage_rows(samples: list[Sample], mounts: list[str]) -> list[StorageRow]:
 
 # --- painting ---------------------------------------------------------------
 
-import cairo
-
 from . import theme
+from .chart import draw_text
 
-BLOCK_LABEL_HEIGHT = 14
 ROW_HEIGHT = 22
-DETAIL_HEIGHT = 16
-DEVICE_HEIGHT = 16
-
-BAR_X = 44
 BAR_HEIGHT = 8
-MOUNT_X = 4
-FONT = "Cantarell"
+BAR_GAP = 10
+MAX_LABEL_WIDTH = 90
+TEXT_SIZE = 11.0
 
-# Right edges for the three numeric columns, as fractions of width. Fixed
-# positions are what keep the digits from jittering: each field is
-# right-aligned to its own edge rather than padded with spaces, which
-# would not align under a proportional font.
-USED_RIGHT = 0.46
-AVAIL_RIGHT = 0.70
-TOTAL_RIGHT = 0.99
+# Fixed column widths, so the bar does not change length as digits change.
+FREE_WIDTH = 84
+TEMP_WIDTH = 44
 
 
 def storage_block_height(row_count: int) -> float:
-    """Pixels the block occupies, excluding the gap above it."""
-    return (
-        BLOCK_LABEL_HEIGHT
-        + row_count * (ROW_HEIGHT + DETAIL_HEIGHT)
-        + DEVICE_HEIGHT
-    )
+    """Pixels the block occupies, excluding the gap above it.
+
+    With no usable mount there is still one line, for the temperature.
+    """
+    return max(1, row_count) * ROW_HEIGHT
 
 
-def _text(cr, x, y, label, color, size, right=False):
-    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-    cr.set_font_size(size)
-    cr.set_source_rgb(*theme.rgb(color))
-    if right:
-        x -= cr.text_extents(label).x_advance
-    cr.move_to(x, y)
-    cr.show_text(label)
+def row_labels(rows) -> list[str]:
+    """A lone mount is just "SSD"; several need their paths to tell apart."""
+    return ["SSD"] if len(rows) < 2 else [row.mount for row in rows]
 
 
-def draw_storage_block(cr, width: float, rows, device_text: str) -> float:
-    """Paint the STORAGE section. Returns the height consumed."""
-    y = 0.0
+def draw_storage_block(cr, width: float, rows, temp_text: str) -> float:
+    """Paint one line per mount. Returns the height consumed."""
+    baseline = 15
+    label_width = 0.0
+    for index, label in enumerate(row_labels(rows)):
+        # Clip rather than let a long mount path run under the bar.
+        cr.save()
+        cr.rectangle(0, index * ROW_HEIGHT, MAX_LABEL_WIDTH, ROW_HEIGHT)
+        cr.clip()
+        advance = draw_text(
+            cr, 0, index * ROW_HEIGHT + baseline, label, theme.TEXT, TEXT_SIZE
+        )
+        cr.restore()
+        label_width = max(label_width, min(advance, MAX_LABEL_WIDTH))
 
-    # Section label with a rule running to the right edge.
-    _text(cr, MOUNT_X, 10, "STORAGE", theme.TEXT_DIM, 9.0)
-    cr.set_line_width(1.0)
-    cr.set_source_rgba(*theme.rgb(theme.GRID), theme.GRID_ALPHA)
-    cr.move_to(MOUNT_X + 56, 7)
-    cr.line_to(width - 4, 7)
-    cr.stroke()
-    y += BLOCK_LABEL_HEIGHT
+    # The temperature belongs to the drive, not a mount, so it appears once.
+    draw_text(cr, width, baseline, temp_text, theme.TEXT_DIM, TEXT_SIZE, right=True)
 
-    for row in rows:
+    bar_x = label_width + BAR_GAP
+    free_right = width - TEMP_WIDTH
+    bar_w = max(0.0, free_right - FREE_WIDTH - bar_x)
+    for index, row in enumerate(rows):
+        y = index * ROW_HEIGHT
         hue = theme.WARN if row.warn else theme.SERIES["mem.used"]
-        _text(cr, MOUNT_X, y + 14, row.mount, theme.TEXT, 11.0)
-
-        bar_w = max(0.0, width * TOTAL_RIGHT - 40 - BAR_X)
-        bar_y = y + 7
         cr.set_source_rgba(*theme.rgb(theme.GRID), theme.GRID_ALPHA)
-        cr.rectangle(BAR_X, bar_y, bar_w, BAR_HEIGHT)
+        cr.rectangle(bar_x, y + 7, bar_w, BAR_HEIGHT)
         cr.fill()
         if row.fraction > 0:
             cr.set_source_rgba(*theme.rgb(hue), 0.85)
-            cr.rectangle(BAR_X, bar_y, bar_w * row.fraction, BAR_HEIGHT)
+            cr.rectangle(bar_x, y + 7, bar_w * row.fraction, BAR_HEIGHT)
             cr.fill()
-
-        pct_text = "—" if row.percent is None else f"{row.percent}%"
-        _text(cr, width - 4, y + 14, pct_text, theme.TEXT, 11.0, right=True)
-        y += ROW_HEIGHT
-
-        baseline = y + 11
-        _text(cr, width * USED_RIGHT, baseline, row.used_text, theme.TEXT_DIM, 9.0, right=True)
-        _text(cr, width * USED_RIGHT + 3, baseline, " used", theme.TEXT_DIM, 9.0)
-        _text(cr, width * AVAIL_RIGHT, baseline, row.avail_text, theme.TEXT_DIM, 9.0, right=True)
-        _text(cr, width * AVAIL_RIGHT + 3, baseline, " free", theme.TEXT_DIM, 9.0)
-        _text(cr, width * TOTAL_RIGHT, baseline, row.total_text, theme.TEXT_DIM, 9.0, right=True)
-        y += DETAIL_HEIGHT
-
-    _text(cr, MOUNT_X, y + 11, f"SSD  {device_text}", theme.TEXT_DIM, 9.0)
-    return y + DEVICE_HEIGHT
+        draw_text(
+            cr, free_right, y + baseline, row.avail_text,
+            theme.WARN if row.warn else theme.TEXT, TEXT_SIZE, right=True,
+        )
+    return storage_block_height(len(rows))

@@ -78,7 +78,7 @@ def test_converts_bytes_to_gib():
     s = keyed(NvidiaCollector(nvml=FakeNvml()).read())["gpu.vram"]
     assert s.value == pytest.approx(8.0)
     assert s.maximum == pytest.approx(12.0)
-    assert s.text == "8.0/12.0 GB"
+    assert s.text == "8.0 / 12 GB"
 
 
 def test_converts_milliwatts_to_watts():
@@ -145,3 +145,32 @@ def test_factory_returns_none_when_both_backends_fail():
         raise FileNotFoundError("nvidia-smi")
 
     assert make_gpu_collector(nvml=DeadNvml(), runner=runner) is None
+
+
+def test_smi_fallback_reports_the_real_gpu_name():
+    c = NvidiaSmiCollector(runner=lambda cmd: b"NVIDIA GeForce RTX 3060\n")
+    assert c.describe() == "NVIDIA GeForce RTX 3060"
+
+
+def test_smi_fallback_name_survives_a_failing_query():
+    def boom(cmd):
+        raise OSError("no nvidia-smi")
+
+    assert NvidiaSmiCollector(runner=boom).describe() == "NVIDIA GPU"
+
+
+def test_nvml_processes_skip_unreported_memory():
+    class Proc:
+        def __init__(self, pid, used):
+            self.pid, self.usedGpuMemory = pid, used
+
+    class Nvml(FakeNvml):
+        def nvmlDeviceGetComputeRunningProcesses(self, handle):
+            return [Proc(1, 2 * GIB), Proc(2, None)]
+
+    assert NvidiaCollector(nvml=Nvml()).processes() == {1: 2.0}
+
+
+def test_smi_processes_skip_unreported_memory():
+    c = NvidiaSmiCollector(runner=lambda cmd: b"1, 2048\n2, [N/A]\n")
+    assert c.processes() == {1: 2.0}

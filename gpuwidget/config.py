@@ -15,8 +15,8 @@ log = logging.getLogger(__name__)
 DEFAULTS = {
     "poll_interval_ms": 1000,
     "history_seconds": 120,
-    "window": {"x": None, "y": None, "width": 420, "height": 400},
-    "opacity": 0.88,
+    "window": {"x": None, "y": None, "width": 420, "height": 434},
+    "opacity": 0.97,
     "gpu_index": 0,
     "charts": ["gpu.util", "gpu.vram", "cpu.util", "mem.used"],
     "show_storage_block": True,

@@ -1,9 +1,12 @@
+from gpuwidget import theme
 from gpuwidget.app import (
     CollectorRunner,
     build_collectors,
-    device_line,
-    header_text,
     apply_tick,
+    header_readings,
+    short_gpu_name,
+    ssd_temp_text,
+    temp_color,
 )
 from gpuwidget.collectors.base import Sample
 from gpuwidget.collectors.disk import DiskCollector
@@ -115,61 +118,46 @@ def test_build_collectors_reports_only_the_disk_collectors_surviving_mounts():
             "device": "nvme0n1",
         },
     }
-    collectors, prefix, device_text, mounts = build_collectors(config)
+    collectors, prefix, mounts = build_collectors(config)
     assert mounts == ["/"], "the absent mount must be dropped from the render list"
 
     disk = next(c for c in collectors if isinstance(c, DiskCollector))
     assert mounts == disk.mounts, "must be the same filtered list the collector uses"
 
 
-def test_header_combines_the_device_name_with_selected_gpu_readings():
+def test_gpu_name_drops_the_vendor_branding():
+    assert short_gpu_name("NVIDIA GeForce RTX 3060") == "RTX 3060"
+    assert short_gpu_name("NVIDIA RTX A4000") == "RTX A4000"
+    assert short_gpu_name("Tesla T4") == "Tesla T4"
+
+
+def test_header_readings_keep_order_and_exclude_the_ssd_temperature():
     samples = [
-        Sample("gpu.temp", 48.0, 100.0, "C", "48°C"),
-        Sample("gpu.power", 15.6, 170.0, "W", "16W"),
-        Sample("gpu.clock_sm", 1905.0, 1905.0, "MHz", "1.9GHz"),
         Sample("nvme.temp", 40.0, 100.0, "C", "40°C"),
+        Sample("gpu.clock_sm", 1905.0, 1905.0, "MHz", "1.9GHz"),
+        Sample("gpu.power", 15.6, 170.0, "W", "16W"),
+        Sample("gpu.temp", 48.0, 100.0, "C", "48°C"),
     ]
-    text = header_text("NVIDIA GeForce RTX 3060", samples)
-    assert text.startswith("NVIDIA GeForce RTX 3060")
-    assert "48°C" in text
-    assert "16W" in text
-    assert "1.9GHz" in text
+    assert [t for t, _ in header_readings(samples)] == ["48°C", "16W", "1.9GHz"]
 
 
-def test_header_omits_readings_that_are_absent():
-    text = header_text("RTX 3060", [])
-    assert text == "RTX 3060"
+def test_header_readings_omit_gaps():
+    assert header_readings([Sample("gpu.temp", None, 0.0, "", "—")]) == []
 
 
-def test_header_no_longer_shows_the_ssd_temperature():
-    # I4: the SSD temperature moved to the storage block's device line.
-    # Acceptance criterion 3 lists only GPU name/temp/power/clock for the
-    # header, so nvme.temp must not leak into it even when present.
-    samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
-    text = header_text("RTX 3060", samples)
-    assert text == "RTX 3060"
-    assert "40" not in text
-    assert "SSD" not in text
+def test_gpu_temperature_changes_color_at_the_thresholds():
+    assert temp_color(79) == theme.TEXT
+    assert temp_color(80) == theme.CAUTION
+    assert temp_color(89) == theme.CAUTION
+    assert temp_color(90) == theme.WARN
 
 
-def test_device_line_appends_the_live_temperature_reading():
-    samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
-    text = device_line("KINGSTON SNV2S1000G 931 GB", samples)
-    assert text == "KINGSTON SNV2S1000G 931 GB 40°C"
+def test_ssd_temperature_is_blank_when_missing_or_a_gap():
+    assert ssd_temp_text([]) == ""
+    assert ssd_temp_text([Sample("nvme.temp", None, 0.0, "C", "—")]) == ""
 
 
-def test_device_line_falls_back_to_the_static_text_when_the_sample_is_a_gap():
-    samples = [Sample("nvme.temp", None, 0.0, "C", "—")]
-    text = device_line("KINGSTON SNV2S1000G 931 GB", samples)
-    assert text == "KINGSTON SNV2S1000G 931 GB"
-
-
-def test_device_line_falls_back_to_the_static_text_when_the_sample_is_missing():
-    text = device_line("KINGSTON SNV2S1000G 931 GB", [])
-    assert text == "KINGSTON SNV2S1000G 931 GB"
-
-
-def test_apply_tick_composes_the_storage_device_text_with_the_live_temperature():
+def test_apply_tick_passes_the_live_ssd_temperature():
     class CapturingWindow:
         def __init__(self):
             self.storage_calls = []
@@ -177,11 +165,11 @@ def test_apply_tick_composes_the_storage_device_text_with_the_live_temperature()
         def set_value(self, key, text, maximum):
             pass
 
-        def set_header(self, text):
+        def set_header(self, name, readings):
             pass
 
-        def set_storage(self, rows, device_text):
-            self.storage_calls.append(device_text)
+        def set_storage(self, rows, temp_text):
+            self.storage_calls.append(temp_text)
 
         def redraw(self):
             pass
@@ -190,8 +178,8 @@ def test_apply_tick_composes_the_storage_device_text_with_the_live_temperature()
     window = CapturingWindow()
     config = {"charts": [], "show_storage_block": True}
     samples = [Sample("nvme.temp", 40.0, 100.0, "C", "40°C")]
-    apply_tick(samples, config, history, window, ["/"], "KINGSTON SNV2S1000G 931 GB", "RTX 3060")
-    assert window.storage_calls == ["KINGSTON SNV2S1000G 931 GB 40°C"]
+    apply_tick(samples, config, history, window, ["/"], "RTX 3060")
+    assert window.storage_calls == ["40°C"]
 
 
 def test_apply_tick_respects_charts_filter():
@@ -203,10 +191,10 @@ def test_apply_tick_respects_charts_filter():
         def set_value(self, key, text, maximum):
             self.set_value_calls.append(key)
 
-        def set_header(self, text):
+        def set_header(self, name, readings):
             pass
 
-        def set_storage(self, rows, device_text):
+        def set_storage(self, rows, temp_text):
             pass
 
         def redraw(self):
@@ -223,7 +211,7 @@ def test_apply_tick_respects_charts_filter():
         Sample("gpu.temp", 48.0, 100.0, "C", "48°C"),  # Not charted
         Sample("cpu.util", 10.0, 100.0, "%", "10%"),   # Not charted
     ]
-    apply_tick(samples, config, history, window, [], "", "Device")
+    apply_tick(samples, config, history, window, [], "Device")
 
     # Only gpu.util should reach history
     assert history.series("gpu.util") == [50.0]
@@ -239,10 +227,10 @@ def test_apply_tick_survives_window_exceptions():
         def set_value(self, key, text, maximum):
             raise RuntimeError("window broken")
 
-        def set_header(self, text):
+        def set_header(self, name, readings):
             pass
 
-        def set_storage(self, rows, device_text):
+        def set_storage(self, rows, temp_text):
             pass
 
         def redraw(self):
@@ -258,7 +246,7 @@ def test_apply_tick_survives_window_exceptions():
 
     # apply_tick should raise, but we're testing the wrapper in main
     try:
-        apply_tick(samples, config, history, window, [], "", "Device")
+        apply_tick(samples, config, history, window, [], "Device")
         assert False, "Should have raised"
     except RuntimeError:
         pass  # Expected; the tick() wrapper catches this

@@ -8,10 +8,9 @@ corner of your eye: a glance tells you whether the GPU is saturated, how
 much VRAM is left, and whether the CPU is starving the data loader,
 without switching windows or opening a terminal.
 
-![The widget running: header with GPU name, temperature, power draw and clock; four stacked charts for GPU utilization, VRAM, CPU and RAM; a shared time axis; and a storage block showing the root filesystem at 91% full plus the SSD model, capacity and temperature](docs/screenshot.png)
+![The widget running: header with GPU name, temperature, power draw and clock; four stacked charts for GPU utilization, VRAM, CPU and RAM; the VRAM chart split by process; a shared time axis; and a storage line with the SSD's usage bar, free space and temperature](docs/screenshot.png)
 
-*Running on the machine described under Requirements. The storage bar is
-red because that disk is past the 90% warning threshold.*
+*Running on the machine described under Requirements.*
 
 ## Requirements
 
@@ -100,8 +99,8 @@ value doesn't throw away the rest of your settings.
 | `history_seconds` | `120` | How much time the scrolling charts show. |
 | `window.x`, `window.y` | `null`, `null` | Last saved window position. `null` means "not yet placed"; the widget then starts in the top-right corner of the work area. |
 | `window.width` | `420` | Window width in pixels. |
-| `window.height` | `400` | Window height in pixels (recomputed at startup from the chart/storage-block configuration; see below). |
-| `opacity` | `0.88` | Card background alpha, used only when the desktop compositor supports RGBA (falls back to an opaque card otherwise). |
+| `window.height` | `434` | Window height in pixels (recomputed at startup from the chart/storage-block configuration; see below). |
+| `opacity` | `0.97` | Card background alpha, used only when the desktop compositor supports RGBA (falls back to an opaque card otherwise). |
 | `gpu_index` | `0` | Which NVIDIA GPU to monitor, for multi-GPU machines. |
 | `charts` | `["gpu.util", "gpu.vram", "cpu.util", "mem.used"]` | Which series get their own scrolling chart panel, in order. |
 | `show_storage_block` | `true` | Whether the storage block (free space + SSD temperature) is shown below the charts. |
@@ -111,22 +110,29 @@ value doesn't throw away the rest of your settings.
 `window.height` isn't a free value you can set to anything: it is
 recomputed every launch from `chart_count`, `show_storage_block` and the
 number of configured mounts, per the window's fixed pixel budget. Setting
-`show_storage_block` to `false` drops the storage block and its 80
-pixels, giving a compact 420×320 window with just the four charts and
+`show_storage_block` to `false` drops the storage block and its 34
+pixels, giving a compact 420×400 window with just the four charts and
 header.
 
 ## What it looks like running
 
-- An undecorated, translucent card, about 420×400 pixels, that floats
+- An undecorated, translucent card, about 420×434 pixels, that floats
   above other windows and is absent from both the GNOME taskbar and
   Alt-Tab.
-- A header with the GPU name, temperature, power draw and clock.
-- Four stacked charts (GPU utilization, VRAM, CPU, RAM), each filling in
+- A header with the GPU name, temperature, power draw and clock. The
+  temperature turns orange at 80°C and red at 90°C.
+- Four stacked charts (GPU utilization, VRAM, CPU, RAM) with the
+  current value in large colored text, each filling in
   from the right edge and scrolling leftward once a second, sharing a
   single time axis (`-120s` / `-60s` / `now`).
-- A storage block showing used/free space for the configured mount(s),
-  matching `df -h`'s (rounded-up) figures, and the SSD's device name and
-  temperature.
+- The VRAM chart is split into stacked colored layers, one for each of
+  the three largest compute processes, with a legend naming them by
+  folder, script and config (`my_run/train.py · big.yaml`). Desktop apps
+  and everything else share a gray "other" layer. A process keeps its
+  color while it runs, and stays listed as "ended" until it scrolls off.
+- One storage line per configured mount: a usage bar and the free space
+  (matching `df -h`'s rounded-up figure), plus the SSD temperature. The
+  bar turns red at 90% full.
 - Drag anywhere on the card to move it; its position is saved (debounced)
   and restored on the next launch.
 - Right-click for a small menu: **Pause**/**Resume** (freezes/resumes the
@@ -139,11 +145,11 @@ interval, all four charts and the storage block enabled), using
 `/proc/<pid>/stat` and `/proc/<pid>/status` over a 60-second window:
 
 ```
-cpu time over 60s: 0.11 s -> 0.18% of one core
-VmRSS: 63776 kB  (~62.3 MiB)
+cpu time over 60s: 0.47 s -> 0.78% of one core
+VmRSS: 62568 kB  (~61.1 MiB)
 ```
 
-0.18% of one core is well under the project's 1%-of-one-core target, so
+0.78% of one core is under the project's 1%-of-one-core target, so
 no further optimization (narrowing `queue_draw` to only the panels whose
 values changed) is needed at this time.
 

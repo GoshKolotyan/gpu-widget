@@ -47,7 +47,7 @@ def build_samples(
             used_gib,
             total_gib,
             "GiB",
-            f"{used_gib:.1f}/{total_gib:.1f} GB",
+            f"{used_gib:.1f} / {total_gib:.0f} GB",
         ),
         Sample("gpu.temp", temp_c, 100.0, "C", f"{temp_c:.0f}°C"),
         Sample("gpu.power", power_w, limit_w, "W", f"{power_w:.0f}W"),
@@ -95,6 +95,12 @@ class NvidiaCollector:
             clock_mhz=float(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_SM)),
         )
 
+    def processes(self) -> dict[int, float]:
+        """VRAM in GiB per compute process (CUDA jobs, not desktop apps)."""
+        found = self._nvml.nvmlDeviceGetComputeRunningProcesses(self._handle)
+        # usedGpuMemory is None where the driver does not report it.
+        return {p.pid: p.usedGpuMemory / GIB for p in found if p.usedGpuMemory}
+
 
 class NvidiaSmiCollector:
     """Fallback backend. Parses one CSV row per call."""
@@ -107,10 +113,27 @@ class NvidiaSmiCollector:
             f"--query-gpu={','.join(SMI_FIELDS)}",
             "--format=csv,noheader,nounits",
         ]
-        self._name = "NVIDIA GPU"
+        self._processes_cmd = [
+            "nvidia-smi",
+            f"--id={index}",
+            "--query-compute-apps=pid,used_memory",
+            "--format=csv,noheader,nounits",
+        ]
+        self._name_cmd = [
+            "nvidia-smi",
+            f"--id={index}",
+            "--query-gpu=name",
+            "--format=csv,noheader",
+        ]
 
     def describe(self) -> str:
-        return self._name
+        try:
+            raw = self._runner(self._name_cmd)
+        except (OSError, subprocess.SubprocessError):
+            return "NVIDIA GPU"
+        if isinstance(raw, bytes):
+            raw = raw.decode()
+        return raw.strip() or "NVIDIA GPU"
 
     def read(self) -> list[Sample]:
         raw = self._runner(self._cmd)
@@ -128,6 +151,19 @@ class NvidiaSmiCollector:
             limit_w=limit,
             clock_mhz=clock,
         )
+
+    def processes(self) -> dict[int, float]:
+        raw = self._runner(self._processes_cmd)
+        if isinstance(raw, bytes):
+            raw = raw.decode()
+        out: dict[int, float] = {}
+        for line in raw.splitlines():
+            pid, _, used_mib = line.partition(",")
+            try:
+                out[int(pid)] = float(used_mib) / 1024.0
+            except ValueError:
+                continue  # "[N/A]" where the driver hides per-process memory
+        return out
 
 
 def make_gpu_collector(index: int = 0, nvml=None, runner=subprocess.check_output):

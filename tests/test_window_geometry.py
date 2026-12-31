@@ -10,22 +10,22 @@ WORK_AREA = (0, 0, 1920, 1080)  # x, y, width, height
 
 
 def test_window_height_matches_the_spec_budget():
-    # 10 + 28 + 4*64 + 16 + 12 + 14 + 22 + 16 + 16 + 10 = 400
-    assert window_height(chart_count=4, show_storage=True, mount_count=1) == 400
+    # 10 + 28 + 4*64 + 16 + 12 + 22 + 10 = 354
+    assert window_height(chart_count=4, show_storage=True, mount_count=1) == 354
 
 
-def test_hiding_the_storage_block_drops_eighty_pixels():
+def test_hiding_the_storage_block_drops_its_pixels():
     assert window_height(chart_count=4, show_storage=False, mount_count=1) == 320
 
 
 def test_each_extra_chart_adds_a_panel_height():
     tall = window_height(chart_count=5, show_storage=True, mount_count=1)
-    assert tall - 400 == 64
+    assert tall - 354 == 64
 
 
-def test_each_extra_mount_adds_thirty_eight_pixels():
+def test_each_extra_mount_adds_one_line():
     two = window_height(chart_count=4, show_storage=True, mount_count=2)
-    assert two - 400 == 38
+    assert two - 354 == 22
 
 
 def test_axis_labels_span_the_window():
@@ -107,3 +107,7 @@ def test_a_second_monitor_position_survives_clamping():
     # yanking the widget onto the wrong monitor on every launch.
     area = work_area_for_position(3396, 656, MONITORS, 0)
     assert clamp_position(3396, 656, 420, 400, area) == (3396, 656)
+
+
+def test_listing_processes_makes_the_vram_panel_taller():
+    assert window_height(4, True, 1, show_processes=True) == 434

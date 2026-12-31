@@ -30,7 +30,7 @@ class MemoryCollector:
                 value=used,
                 maximum=total,
                 unit="GiB",
-                text=f"{used:.1f}/{total:.1f} GB",
+                text=f"{used:.1f} / {total:.0f} GB",
             )
         ]
 

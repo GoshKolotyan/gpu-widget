@@ -1,4 +1,4 @@
-"""NVMe drive temperature and identity from sysfs.
+"""NVMe drive temperature from sysfs.
 
 Two traps are handled here. The config names a block device (nvme0n1) but
 the hwmon temperature hangs off the controller (nvme0), so the name is
@@ -13,9 +13,6 @@ import re
 from .base import GAP_TEXT, Sample
 
 SYSFS_CLASS_NVME = "/sys/class/nvme"
-SYSFS_BLOCK = "/sys/block"
-SECTOR_BYTES = 512
-GIB = float(1024 ** 3)
 
 _NAMESPACE_SUFFIX = re.compile(r"n\d+$")
 
@@ -41,39 +38,17 @@ def read_nvme_temp(
     return None
 
 
-def read_device_info(
-    device: str, sysfs_block: str = SYSFS_BLOCK
-) -> tuple[str, float]:
-    """Return (model, capacity_gib). Static values, read once at startup."""
-    base = os.path.join(sysfs_block, device)
-    try:
-        with open(os.path.join(base, "device", "model")) as handle:
-            model = handle.read().strip()
-    except OSError:
-        return "unknown", 0.0
-    try:
-        with open(os.path.join(base, "size")) as handle:
-            capacity = int(handle.read().strip()) * SECTOR_BYTES / GIB
-    except (OSError, ValueError):
-        capacity = 0.0
-    return model or "unknown", capacity
-
-
 class NvmeTempCollector:
     def __init__(
         self,
         device: str = "nvme0n1",
         sysfs_class: str = SYSFS_CLASS_NVME,
-        sysfs_block: str = SYSFS_BLOCK,
     ) -> None:
         self._device = device
         self._sysfs_class = sysfs_class
-        self._model, self._capacity = read_device_info(device, sysfs_block)
 
     def describe(self) -> str:
-        if self._capacity > 0:
-            return f"{self._model} {int(self._capacity)} GB"
-        return self._model
+        return "SSD"
 
     def read(self) -> list[Sample]:
         temp = read_nvme_temp(self._device, self._sysfs_class)

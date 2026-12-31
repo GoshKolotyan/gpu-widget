@@ -21,7 +21,7 @@ def test_used_is_total_minus_available():
 
 def test_text_shows_used_over_total():
     (sample,) = collector().read()
-    assert sample.text == "16.0/32.0 GB"
+    assert sample.text == "16.0 / 32 GB"
 
 
 def test_used_does_not_derive_from_memfree():

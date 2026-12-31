@@ -9,6 +9,7 @@ GRID = "#FFFFFF"
 GRID_ALPHA = 0.08
 TEXT = "#E6E8EC"
 TEXT_DIM = "#9AA0AA"
+CAUTION = "#F0A24C"
 WARN = "#F0564C"
 
 FILL_ALPHA = 0.18
@@ -21,8 +22,14 @@ SERIES = {
     "mem.used": "#B07CF0",
 }
 
+# Layers of the VRAM chart, one per process. Checked for color-blind
+# separation and contrast against CARD; re-check before changing.
+PROCESSES = ("#3987E5", "#C98500", "#D55181")
+OTHER = "#6B7280"
+LAYER_ALPHA = 0.55
+
 LABELS = {
-    "gpu.util": "GPU Utilization",
+    "gpu.util": "GPU",
     "gpu.vram": "VRAM",
     "cpu.util": "CPU",
     "mem.used": "RAM",

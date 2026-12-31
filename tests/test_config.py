@@ -9,12 +9,12 @@ def test_missing_file_yields_defaults_and_writes_them(tmp_path):
     assert cfg["poll_interval_ms"] == 1000
     assert cfg["history_seconds"] == 120
     assert cfg["window"]["width"] == 420
-    assert cfg["window"]["height"] == 400
+    assert cfg["window"]["height"] == 434
     assert path.exists(), "a default config must be written for the user to edit"
 
 
 def test_defaults_match_the_spec():
-    assert DEFAULTS["opacity"] == 0.88
+    assert DEFAULTS["opacity"] == 0.97
     assert DEFAULTS["gpu_index"] == 0
     assert DEFAULTS["show_storage_block"] is True
     assert DEFAULTS["storage"] == {"mounts": ["/"], "device": "nvme0n1"}
@@ -61,7 +61,7 @@ def test_nonpositive_poll_interval_is_rejected(tmp_path):
 def test_opacity_outside_the_unit_range_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": 4.0}))
-    assert load(str(path))["opacity"] == 0.88
+    assert load(str(path))["opacity"] == 0.97
 
 
 def test_window_position_round_trips(tmp_path):
@@ -105,20 +105,20 @@ def test_valid_history_seconds_is_kept(tmp_path):
 def test_negative_opacity_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": -0.5}))
-    assert load(str(path))["opacity"] == 0.88
+    assert load(str(path))["opacity"] == 0.97
 
 
 def test_zero_opacity_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": 0.0}))
-    assert load(str(path))["opacity"] == 0.88
+    assert load(str(path))["opacity"] == 0.97
 
 
 def test_boolean_true_is_rejected_for_opacity(tmp_path):
     """Test that boolean true is rejected for opacity (not coerced to float)."""
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"opacity": True}))
-    assert load(str(path))["opacity"] == 0.88
+    assert load(str(path))["opacity"] == 0.97
 
 
 def test_gpu_index_zero_is_accepted(tmp_path):
@@ -157,7 +157,7 @@ def test_invalid_window_height_is_rejected(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"window": {"height": -100}}))
     cfg = load(str(path))
-    assert cfg["window"]["height"] == 400, "Invalid height falls back to default"
+    assert cfg["window"]["height"] == 434, "Invalid height falls back to default"
 
 
 def test_non_list_storage_mounts_is_rejected(tmp_path):

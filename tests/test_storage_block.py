@@ -23,12 +23,10 @@ def test_percent_uses_the_shared_df_matching_formula():
 
 
 def test_fields_round_up_to_whole_gigabytes_like_df():
-    # `df -h /` prints 199G used, 17G avail, 227G size for this filesystem,
+    # `df -h /` prints 17G avail for this filesystem,
     # and acceptance criterion 4 requires the widget to agree with it.
     (row,) = storage_rows(samples(198.28, 16.23, 226.06), ["/"])
-    assert row.used_text == "199"
-    assert row.avail_text == "17"
-    assert row.total_text == "227 GB"
+    assert row.avail_text == "17 GB free"
 
 
 def test_fraction_drives_the_bar_and_is_clamped():
@@ -57,9 +55,7 @@ def test_threshold_constant_is_ninety():
 def test_a_missing_sample_renders_a_dash_rather_than_raising():
     (row,) = storage_rows([], ["/"])
     assert row.percent is None
-    assert row.used_text == "—"
     assert row.avail_text == "—"
-    assert row.total_text == "—"
     assert row.fraction == 0.0
     assert row.warn is False
 
@@ -71,7 +67,6 @@ def test_a_gap_sample_renders_a_dash():
     ]
     (row,) = storage_rows(gapped, ["/"])
     assert row.percent is None
-    assert row.used_text == "—"
 
 
 def test_mount_order_follows_the_config_not_the_sample_order():
@@ -103,9 +98,7 @@ def test_mixed_gap_used_missing_avail_valid():
     data = [Sample("disk.avail:/", 50.0, 100.0, "GiB", "")]
     (row,) = storage_rows(data, ["/"])
     assert row.percent is None
-    assert row.used_text == "—"
     assert row.avail_text == "—"
-    assert row.total_text == "—"
 
 
 def test_mixed_gap_avail_missing_used_valid():
@@ -124,7 +117,6 @@ def test_mixed_gap_used_none_avail_valid():
     ]
     (row,) = storage_rows(data, ["/"])
     assert row.percent is None
-    assert row.used_text == "—"
 
 
 def test_mixed_gap_avail_none_used_valid():

@@ -4,7 +4,7 @@ The geometry helpers at the top encode the spec's pixel budget and are
 kept free of gi imports so they test without a display.
 """
 
-from .chart import PANEL_HEIGHT
+from .chart import PANEL_HEIGHT, VRAM_PANEL_HEIGHT
 from .storage_block import storage_block_height
 
 TOP_PAD = 10
@@ -15,7 +15,10 @@ BOTTOM_PAD = 10
 DEFAULT_MARGIN = 24
 
 
-def window_height(chart_count: int, show_storage: bool, mount_count: int) -> int:
+def window_height(
+    chart_count: int, show_storage: bool, mount_count: int,
+    show_processes: bool = False,
+) -> int:
     """Total window height for the given content, per the spec's budget."""
     height = (
         TOP_PAD
@@ -24,6 +27,8 @@ def window_height(chart_count: int, show_storage: bool, mount_count: int) -> int
         + AXIS_HEIGHT
         + BOTTOM_PAD
     )
+    if show_processes:
+        height += VRAM_PANEL_HEIGHT - PANEL_HEIGHT
     if show_storage:
         height += BLOCK_GAP + int(storage_block_height(mount_count))
     return height
@@ -95,7 +100,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 import cairo  # noqa: E402
 
 from . import theme  # noqa: E402
-from .chart import draw_chart  # noqa: E402
+from .chart import draw_chart, draw_stacked_chart, draw_text  # noqa: E402
 from .storage_block import draw_storage_block  # noqa: E402
 
 CORNER_RADIUS = 12.0
@@ -105,19 +110,21 @@ SAVE_DEBOUNCE_MS = 500
 class WidgetWindow(Gtk.Window):
     """Undecorated always-on-top card that paints its whole surface."""
 
-    def __init__(self, config: dict, history, capacity: int, on_move=None):
+    def __init__(self, config: dict, history, capacity: int, on_move=None, vram=None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self._config = config
         self._history = history
         self._capacity = capacity
         self._on_move = on_move
+        self._vram = vram
         self._save_timer = None
         self._pending_position = None
 
         self._header = ""
+        self._readings: list[tuple[str, str]] = []
         self._values: dict[str, tuple[str, float]] = {}
         self._rows = []
-        self._device_text = ""
+        self._temp_text = ""
         self.paused = False
 
         self._charts = list(config["charts"])
@@ -207,8 +214,9 @@ class WidgetWindow(Gtk.Window):
 
     # -- state fed by app.py -------------------------------------------------
 
-    def set_header(self, text: str) -> None:
-        self._header = text
+    def set_header(self, name: str, readings) -> None:
+        self._header = name
+        self._readings = readings
 
     def set_value(self, key: str, text: str, maximum: float) -> None:
         # A gap sample carries maximum=0.0 (app.py has no real scale to
@@ -225,9 +233,9 @@ class WidgetWindow(Gtk.Window):
         else:
             self._values[key] = (text, maximum)
 
-    def set_storage(self, rows, device_text: str) -> None:
+    def set_storage(self, rows, temp_text: str) -> None:
         self._rows = rows
-        self._device_text = device_text
+        self._temp_text = temp_text
 
     def redraw(self) -> None:
         self.queue_draw()
@@ -255,15 +263,32 @@ class WidgetWindow(Gtk.Window):
         cr.translate(10, TOP_PAD)
         inner = width - 20
 
-        self._draw_header(cr)
+        self._draw_header(cr, inner)
         cr.translate(0, HEADER_HEIGHT)
 
         for key in self._charts:
             text, maximum = self._values.get(key, ("—", 100.0))
+            panel_height = PANEL_HEIGHT
+            if key == "gpu.vram" and self._vram is not None:
+                panel_height = VRAM_PANEL_HEIGHT
+                layers = self._vram.layers()
+                if layers:
+                    draw_stacked_chart(
+                        cr,
+                        inner,
+                        panel_height,
+                        title=theme.LABELS[key],
+                        value_text=text,
+                        layers=layers,
+                        maximum=maximum,
+                        capacity=self._capacity,
+                    )
+                    cr.translate(0, panel_height)
+                    continue
             draw_chart(
                 cr,
                 inner,
-                PANEL_HEIGHT,
+                panel_height,
                 title=theme.LABELS.get(key, key),
                 value_text=text,
                 values=self._history.series(key),
@@ -271,24 +296,23 @@ class WidgetWindow(Gtk.Window):
                 capacity=self._capacity,
                 color=theme.SERIES.get(key, theme.TEXT),
             )
-            cr.translate(0, PANEL_HEIGHT)
+            cr.translate(0, panel_height)
 
         self._draw_axis(cr, inner)
         cr.translate(0, AXIS_HEIGHT)
 
         if self._show_storage:
             cr.translate(0, BLOCK_GAP)
-            draw_storage_block(cr, inner, self._rows, self._device_text)
+            draw_storage_block(cr, inner, self._rows, self._temp_text)
 
         cr.restore()
         return False
 
-    def _draw_header(self, cr) -> None:
-        cr.select_font_face("Cantarell", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        cr.set_font_size(12.0)
-        cr.set_source_rgb(*theme.rgb(theme.TEXT))
-        cr.move_to(0, 14)
-        cr.show_text(self._header)
+    def _draw_header(self, cr, width: float) -> None:
+        draw_text(cr, 0, 14, self._header, theme.TEXT, 13.0, bold=True)
+        x = width
+        for text, color in reversed(self._readings):
+            x -= draw_text(cr, x, 14, text, color, 12.0, right=True) + 12
 
     def _draw_axis(self, cr, width: float) -> None:
         cr.select_font_face(
@@ -298,7 +322,7 @@ class WidgetWindow(Gtk.Window):
         cr.set_source_rgb(*theme.rgb(theme.TEXT_DIM))
         for fraction, label in axis_labels(self._config["history_seconds"]):
             extents = cr.text_extents(label)
-            x = 26 + fraction * (width - 26)
+            x = fraction * width
             if fraction >= 1.0:
                 x -= extents.x_advance
             elif fraction > 0.0:

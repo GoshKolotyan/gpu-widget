@@ -8,7 +8,7 @@ used so pixels can be compared without unpremultiplying alpha.
 import cairo
 import pytest
 
-from gpuwidget.chart import PANEL_HEIGHT, draw_chart, _y_scale_label
+from gpuwidget.chart import PANEL_HEIGHT, draw_chart
 
 WIDTH = 400
 
@@ -80,11 +80,11 @@ def test_the_series_color_is_honored():
 
 
 def test_the_series_stroke_is_rendered():
-    # Sample at y=16 where the stroke line sits for a flat 100% series.
+    # Sample at y=20 where the stroke line sits for a flat 100% series.
     # With stroke: green ~149. Without: ~33 (pure fill math: 0.18 * 185).
     # Threshold of 80 sits in the 3-4x gap, tolerates sub-pixel jitter.
     surface = render([100.0] * 5)
-    r, g, b = pixel(surface, WIDTH // 2, 16)
+    r, g, b = pixel(surface, WIDTH // 2, 20)
     assert g > 80, "stroke should brighten the series line"
 
 
@@ -96,21 +96,12 @@ def test_panel_height_matches_the_spec_budget():
     assert PANEL_HEIGHT == 64
 
 
-def test_y_scale_labels_for_percentages():
-    # Percent scale (maximum=100.0): 0/50/100
-    assert _y_scale_label(1.0, 100.0) == "100"
-    assert _y_scale_label(0.5, 100.0) == "50"
-    assert _y_scale_label(0.0, 100.0) == "0"
+def test_the_current_value_is_painted_in_the_series_hue():
+    surface = render([], color="#4C9EF0")
+    title_row = [pixel(surface, x, y) for x in range(WIDTH - 40, WIDTH) for y in range(18)]
+    assert any(b > g > r and b > 150 for r, g, b in title_row)
 
 
-def test_y_scale_labels_for_byte_metrics():
-    # GPU VRAM (maximum=12.0 GiB): 0/6/12
-    assert _y_scale_label(1.0, 12.0) == "12"
-    assert _y_scale_label(0.5, 12.0) == "6"
-    assert _y_scale_label(0.0, 12.0) == "0"
-    # RAM (maximum=31.09 GiB): 0/16/31
-    assert _y_scale_label(1.0, 31.09) == "31"
-    assert _y_scale_label(0.5, 31.09) == "16"
-    assert _y_scale_label(0.0, 31.09) == "0"
-
-
+def test_the_plot_uses_the_full_width():
+    surface = render([100.0] * 5)
+    assert pixel(surface, 3, PANEL_HEIGHT - 10) != (0, 0, 0)

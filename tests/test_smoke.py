@@ -65,7 +65,8 @@ def test_widget_writes_its_window_geometry_into_the_config(tmp_path):
 
     data = json.loads(config.read_text())
     assert data["window"]["width"] == 420
-    assert data["window"]["height"] == 400
+    # Taller when a GPU is present: the VRAM panel then lists processes.
+    assert data["window"]["height"] in (354, 434)
 
 
 def test_widget_survives_a_window_method_that_always_raises(tmp_path, caplog):
