@@ -14,6 +14,15 @@ const JOBS: [u32; 3] = [0x519bff, 0xefaf44, 0xef70a1];
 const OTHER: u32 = 0x657085;
 const PANEL: i32 = 68;
 const LEGEND: i32 = 68;
+/// The width the card is designed for; larger windows scale up from it.
+const BASE_WIDTH: f64 = 420.0;
+const MIN_SCALE: f64 = 0.7;
+
+/// The scale, and the height left over for the charts in unscaled units.
+fn fit(width: f64, height: f64, natural: f64) -> (f64, f64) {
+    let scale = (width / BASE_WIDTH).min(height / natural).max(MIN_SCALE);
+    (scale, (height / scale - natural).max(0.0))
+}
 
 pub struct View {
     pub config: Config,
@@ -122,7 +131,23 @@ impl View {
         }
     }
 
-    pub fn height(&self) -> i32 {
+    /// Window size: what the user chose, or a height that fits the content.
+    pub fn size(&self) -> (i32, i32) {
+        let width = self.config.width;
+        let height = self.config.height.unwrap_or_else(|| {
+            let scale = (f64::from(width) / BASE_WIDTH).clamp(MIN_SCALE, 1.0);
+            (f64::from(self.natural_height()) * scale).ceil() as i32
+        });
+        let (min_width, min_height) = self.min_size();
+        (width.max(min_width), height.max(min_height))
+    }
+
+    pub fn min_size(&self) -> (i32, i32) {
+        let height = f64::from(self.natural_height()) * MIN_SCALE;
+        (260, height.ceil() as i32)
+    }
+
+    fn natural_height(&self) -> i32 {
         let charts: i32 = self
             .config
             .charts
@@ -137,9 +162,18 @@ impl View {
         40 + charts + 26 + storage
     }
 
-    pub fn paint(&self, c: &Context, alpha: f64, paused: bool) -> Result<(), Error> {
-        let w = self.config.width as f64;
-        let h = self.height() as f64;
+    pub fn paint(
+        &self,
+        c: &Context,
+        (width, height): (i32, i32),
+        alpha: f64,
+        paused: bool,
+    ) -> Result<(), Error> {
+        let (width, height) = (f64::from(width), f64::from(height));
+        let (scale, spare) = fit(width, height, self.natural_height().into());
+        let (w, h) = (width / scale, height / scale);
+        let stretch = spare / self.config.charts.len().max(1) as f64;
+        c.scale(scale, scale);
         c.set_operator(Operator::Source);
         c.set_source_rgba(0.0, 0.0, 0.0, 0.0);
         c.paint()?;
@@ -190,8 +224,9 @@ impl View {
         clipped(c, 15.0, 24.0, right - 15.0, name, 14.0)?;
         c.translate(0.0, 40.0);
         for key in &self.config.charts {
-            self.panel(c, w, f, key)?;
-            c.translate(0.0, self.panel_height(key) as f64);
+            let height = f64::from(self.panel_height(key)) + stretch;
+            self.panel(c, w, height, f, key)?;
+            c.translate(0.0, height);
         }
         let seconds = self.config.seconds;
         text(c, 0.0, 11.0, &format!("−{seconds}s"), MUTED, 10.0, false)?;
@@ -212,7 +247,14 @@ impl View {
         Ok(())
     }
 
-    fn panel(&self, c: &Context, w: f64, frame: &Frame, key: &str) -> Result<(), Error> {
+    fn panel(
+        &self,
+        c: &Context,
+        w: f64,
+        height: f64,
+        frame: &Frame,
+        key: &str,
+    ) -> Result<(), Error> {
         let (title, hue) = match key {
             "gpu.util" => ("GPU", MINT),
             "gpu.vram" => ("VRAM", JOBS[0]),
@@ -228,11 +270,7 @@ impl View {
         c.restore()?;
         let jobs = &self.history.jobs;
         let split = key == "gpu.vram" && jobs.0.iter().any(|j| j.pid != 0);
-        let h = if split {
-            36.0
-        } else {
-            self.panel_height(key) as f64 - 32.0
-        };
+        let h = height - 32.0 - if split { f64::from(LEGEND) } else { 0.0 };
         color(c, TEXT, 0.10);
         c.set_line_width(1.0);
         for y in [24.5, 24.5 + h / 2.0, 24.5 + h] {
@@ -254,7 +292,7 @@ impl View {
                 })?;
             }
         }
-        let mut y = 77.0;
+        let mut y = 41.0 + h;
         let mut other = frame.vram.map(|m| m.0);
         for (i, job) in jobs.0.iter().enumerate() {
             if job.pid == 0 {
@@ -330,5 +368,21 @@ impl View {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corner_scales_and_edge_stretches() {
+        assert_eq!(fit(420.0, 440.0, 440.0), (1.0, 0.0));
+        assert_eq!(fit(840.0, 880.0, 440.0), (2.0, 0.0));
+        // One edge alone keeps the text size: wider, or taller charts.
+        assert_eq!(fit(840.0, 440.0, 440.0), (1.0, 0.0));
+        assert_eq!(fit(420.0, 540.0, 440.0), (1.0, 100.0));
+        // Text never shrinks past the readable minimum.
+        assert_eq!(fit(260.0, 308.0, 440.0).0, MIN_SCALE);
     }
 }

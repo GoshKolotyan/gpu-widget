@@ -199,6 +199,9 @@ unset (e.g. over SSH), so the suite stays green headless.
 ### Rust version (in progress)
 
 `src/` holds a Rust rewrite, "Gaugelet", that reads the same config file.
+It can also be resized: drag a corner to scale the whole card, or one edge
+to stretch the charts. The size is saved with the position.
+
 The launcher and `install.sh` still run the Python widget. Test the Rust
 one in an Ubuntu 22.04 container, which needs only Docker:
 
@@ -209,7 +212,7 @@ docker run --rm gaugelet-test
 
 That runs the format check, clippy, the unit tests and a smoke test, which
 drives the real window with a mouse on a virtual X11 desktop: placement,
-dragging, pause/resume, quit, and starting without a GPU. Add
+dragging, resizing, pause/resume, quit, and starting without a GPU. Add
 `-v "$PWD/target/smoke:/out"` to keep its screenshots.
 
 The GPU there is fake (`docker/nvidia-smi`). To try the widget on a real
