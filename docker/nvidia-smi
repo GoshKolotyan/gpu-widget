@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake GPU: fixed memory and temperature, moving utilization.
+# Process rows ("pid, MiB") come from $FAKE_GPU_JOBS.
+case "$*" in
+    *query-gpu=name*) echo "NVIDIA GeForce RTX 3060" ;;
+    *query-gpu=*) echo "$((90 + RANDOM % 10)), 8192, 12288, 82, 162.4, 170.0, 1837" ;;
+    *query-compute-apps*) cat "$FAKE_GPU_JOBS" ;;
+esac

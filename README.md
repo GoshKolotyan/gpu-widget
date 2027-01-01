@@ -195,3 +195,28 @@ real X display, including a regression test that the per-tick exception
 guard in `gpuwidget.app.tick()` keeps the GLib main loop alive even when
 a tick raises. These tests are skipped automatically when `DISPLAY` is
 unset (e.g. over SSH), so the suite stays green headless.
+
+### Rust version (in progress)
+
+`src/` holds a Rust rewrite, "Gaugelet", that reads the same config file.
+The launcher and `install.sh` still run the Python widget. Test the Rust
+one in an Ubuntu 22.04 container, which needs only Docker:
+
+```bash
+docker build -f docker/Dockerfile -t gaugelet-test .
+docker run --rm gaugelet-test
+```
+
+That runs the format check, clippy, the unit tests and a smoke test, which
+drives the real window with a mouse on a virtual X11 desktop: placement,
+dragging, pause/resume, quit, and starting without a GPU. Add
+`-v "$PWD/target/smoke:/out"` to keep its screenshots.
+
+The GPU there is fake (`docker/nvidia-smi`). To try the widget on a real
+one, copy the binary out on the Linux machine and run it on the desktop:
+
+```bash
+docker run --rm gaugelet-test cat target/release/gaugelet > /tmp/gaugelet
+chmod +x /tmp/gaugelet
+/tmp/gaugelet /tmp/gaugelet-dev.json
+```
