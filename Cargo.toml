@@ -1,0 +1,17 @@
+[package]
+name = "gaugelet"
+version = "0.1.0"
+edition = "2021"
+description = "A compact GPU and system monitor for X11"
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+nvml-wrapper = "0.12"
+rustix = { version = "1", features = ["fs"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
