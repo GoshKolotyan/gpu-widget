@@ -2,6 +2,7 @@
 name = "gaugelet"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.82"
 description = "A compact GPU and system monitor for X11"
 
 [dependencies]
