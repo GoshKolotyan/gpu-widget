@@ -4,3 +4,5 @@
 !src
 !tests/fixtures
 !docker
+!gpu-widget
+!install.sh
