@@ -24,6 +24,8 @@ pub struct Config {
     pub index: u32,
     pub charts: Vec<String>,
     pub width: i32,
+    /// Set once the user resizes; until then the height follows the content.
+    pub height: Option<i32>,
     pub position: Option<(i32, i32)>,
     pub opacity: f64,
     pub storage: bool,
@@ -59,6 +61,9 @@ impl Config {
             width: coord(&win["width"])
                 .filter(|w| (260..=8192).contains(w))
                 .unwrap_or(420),
+            // Older files hold a computed height, which must not count as a choice.
+            height: coord(&win["height"])
+                .filter(|h| win["resized"] == true && (1..=8192).contains(h)),
             position: coord(&win["x"]).zip(coord(&win["y"])),
             opacity: raw["opacity"]
                 .as_f64()
@@ -103,7 +108,7 @@ impl Config {
         let data = json!({
             "poll_interval_ms": self.interval, "history_seconds": self.seconds,
             "gpu_index": self.index, "opacity": self.opacity, "charts": self.charts,
-            "window": {"width": self.width, "height": height,
+            "window": {"width": self.width, "height": height, "resized": self.height.is_some(),
                        "x": self.position.map(|p| p.0), "y": self.position.map(|p| p.1)},
             "show_storage_block": self.storage,
             "storage": {"mounts": self.mounts, "device": self.device}
@@ -156,6 +161,8 @@ mod tests {
         assert_eq!((c.interval, c.capacity(), c.width), (1000, 61, 420));
         assert_eq!(c.position, Some((-10, 2)));
         assert_eq!(c.opacity, 0.5);
+        let old = json!({"window": {"width": 420, "height": 434}});
+        assert_eq!(Config::parse(&old).height, None);
         assert_eq!(c.mounts, ["/"]);
         assert_eq!(
             Config::parse(&json!({"poll_interval_ms": 700})).capacity(),
@@ -175,8 +182,10 @@ mod tests {
         let (mut c, writable) = Config::load(&path);
         assert!(writable);
         c.position = Some((31, 42));
+        c.height = Some(500);
         c.save(&path, 500).unwrap();
-        assert_eq!(Config::load(&path).0.position, c.position);
+        let loaded = Config::load(&path).0;
+        assert_eq!((loaded.position, loaded.height), (c.position, Some(500)));
         fs::write(&path, "{").unwrap();
         assert!(!Config::load(&path).1);
         assert_eq!(fs::read(&path).unwrap(), b"{");

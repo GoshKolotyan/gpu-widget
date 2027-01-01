@@ -88,12 +88,37 @@ await "menu resumes" dot 61DFB3
 shot "$tmp/a.png"; sleep 1; shot "$tmp/b.png"
 [ "$(compare -metric AE "$tmp/a.png" "$tmp/b.png" null: 2>&1)" != 0 ] || die "charts move after resuming"
 ok "charts move after resuming"
+# Drag from a point inside the window by DX DY, in ten steps.
+drag() {
+    xdotool mousemove --window "$win" "$1" "$2" mousedown 1
+    for _ in $(seq 10); do xdotool mousemove_relative -- "$(($3 / 10))" "$(($4 / 10))"; sleep 0.03; done
+    xdotool mouseup 1
+}
+size_is() { local WIDTH HEIGHT; eval "$(xdotool getwindowgeometry --shell "$win" | grep -E '^(WIDTH|HEIGHT)=')"; [ "$WIDTH $HEIGHT" = "$1" ]; }
+saved_size() { [ "$(python3 -c 'import json,sys; w=json.load(open(sys.argv[1]))["window"]; print(w["width"], w["height"], w["resized"])' "$config")" = "$1" ]; }
+await "starts at its natural size" size_is "420 439"
+await "moving does not count as resizing" saved_size "420 439 False"
+drag 415 434 200 200
+await "corner drag resizes" size_is "620 639"
+await "resize keeps the position" window_at "356 124"
+sleep 0.5; shot "$out/large.png"
+drag 618 300 -200 0
+await "right edge drag changes only the width" size_is "420 639"
+sleep 0.5; shot "$out/tall.png"
+drag 415 634 -400 -400
+await "stops at the minimum size" size_is "260 308"
+sleep 0.5; shot "$out/small.png"
+drag 255 303 240 180
+await "grows back" size_is "500 488"
+await "saves the size" saved_size "500 488 True"
+
 menu 2
 await "menu quits" exited
 wait "$pid" || die "clean exit status"
 
 start "without GPU"
 await "position is restored" window_at "356 124"
+await "size is restored" size_is "500 488"
 sleep 1
 shot "$out/no-gpu.png"
 menu 2
